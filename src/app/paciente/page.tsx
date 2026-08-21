@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { PickMap, RadarMap, TrackMap } from "@/components/maps";
 
 /* ============================================================================
    App del Paciente — flujo completo del PRD §3:
@@ -29,6 +30,7 @@ type Bid = {
 type LiveRequest = {
   id: string; codigo: string; estado: string; tipo_servicio: string;
   especialidad: string; icono: string; direccion: string;
+  lat: number; lng: number;
   tarifa_recomendada: number; piso_tarifa: number; techo_tarifa: number;
   tarifa_ofertada: number; tarifa_final: number | null; ola_actual: number;
   social: { notificados: number; vieron: number };
@@ -36,9 +38,11 @@ type LiveRequest = {
   profesional: {
     id: string; nombre: string; bio: string | null; registro_senescyt: string;
     calificacion: number; total_servicios: number; anios_experiencia: number;
+    pos: { lat: number; lng: number; eta_min: number | null } | null;
   } | null;
   motivo_cierre: string | null;
 };
+type NearbyPro = { lat: number; lng: number; icono: string };
 
 const REQUISITOS = [
   "Requiere inyectología", "Paciente adulto mayor", "Post-quirúrgico",
@@ -63,7 +67,7 @@ export default function PacienteApp() {
     <Screen>
       {view === "home" && (
         <HomeView
-          nombre={session.paciente.nombre}
+          paciente={session.paciente}
           specialties={specialties}
           onPick={() => setView("wizard")}
         />
@@ -100,13 +104,41 @@ function Screen({ children }: { children: React.ReactNode }) {
 
 /* ---------------------------------------------------------------- Home -- */
 function HomeView({
-  nombre, specialties, onPick,
-}: { nombre: string; specialties: Specialty[]; onPick: (s: Specialty) => void }) {
+  paciente, specialties, onPick,
+}: {
+  paciente: Session["paciente"];
+  specialties: Specialty[];
+  onPick: (s: Specialty) => void;
+}) {
+  const [nearby, setNearby] = useState<{ total: number; pros: NearbyPro[] } | null>(null);
+
+  useEffect(() => {
+    fetch(`/api/pros/nearby?lat=${paciente.lat_frecuente}&lng=${paciente.lng_frecuente}`)
+      .then((r) => r.json())
+      .then(setNearby)
+      .catch(() => {});
+  }, [paciente.lat_frecuente, paciente.lng_frecuente]);
+
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-bold">Hola, {nombre.split(" ")[0]} 👋</h1>
+        <h1 className="text-xl font-bold">Hola, {paciente.nombre.split(" ")[0]} 👋</h1>
         <p className="text-slate-500 text-sm">¿Qué atención necesitas hoy?</p>
+      </div>
+
+      {/* Radar de profesionales cercanos (modo anónimo) */}
+      <div className="space-y-1.5">
+        <RadarMap
+          lat={paciente.lat_frecuente}
+          lng={paciente.lng_frecuente}
+          pros={nearby?.pros ?? []}
+        />
+        {nearby && nearby.total > 0 && (
+          <p className="text-xs text-emerald-700 text-center font-medium">
+            🟢 {nearby.total} profesional{nearby.total > 1 ? "es" : ""} de la salud
+            disponible{nearby.total > 1 ? "s" : ""} cerca de ti
+          </p>
+        )}
       </div>
       <div className="grid grid-cols-2 gap-3">
         {specialties.map((s) => (
@@ -142,6 +174,9 @@ function Wizard({
   const [step, setStep] = useState(0);
   const [specialtyId, setSpecialtyId] = useState(specialties[0].id);
   const [tipo, setTipo] = useState<"urgente" | "programado">("urgente");
+  const [coords, setCoords] = useState({ lat: p.lat_frecuente, lng: p.lng_frecuente });
+  const [geoBusy, setGeoBusy] = useState(false);
+  const dirManual = useRef(false); // si el usuario escribió a mano, no sobreescribir
   const [direccion, setDireccion] = useState(p.direccion_frecuente ?? "");
   const [referencia, setReferencia] = useState("");
   const [paraTerceros, setParaTerceros] = useState(false);
@@ -164,6 +199,37 @@ function Wizard({
   const toggleReq = (r: string) =>
     setRequisitos((xs) => (xs.includes(r) ? xs.filter((x) => x !== r) : [...xs, r]));
 
+  // Geocodificación inversa (Nominatim/OSM): al mover el pin se sugiere la
+  // dirección. Best-effort: si no hay internet o falla, se escribe a mano.
+  useEffect(() => {
+    if (dirManual.current) return;
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${coords.lat}&lon=${coords.lng}&accept-language=es`,
+        );
+        const d = await res.json();
+        if (d.display_name && !dirManual.current)
+          setDireccion(d.display_name.split(",").slice(0, 3).join(","));
+      } catch { /* sin conexión al geocoder: el campo manual sigue disponible */ }
+    }, 700);
+    return () => clearTimeout(t);
+  }, [coords]);
+
+  function usarMiUbicacion() {
+    if (!navigator.geolocation) return;
+    setGeoBusy(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        dirManual.current = false;
+        setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setGeoBusy(false);
+      },
+      () => setGeoBusy(false),
+      { enableHighAccuracy: true, timeout: 8000 },
+    );
+  }
+
   async function publicar() {
     setError(null);
     setSending(true);
@@ -175,7 +241,7 @@ function Wizard({
           patient_id: p.id,
           specialty_id: specialtyId,
           tipo_servicio: tipo,
-          lat: p.lat_frecuente, lng: p.lng_frecuente,
+          lat: coords.lat, lng: coords.lng,
           direccion, referencia: referencia || undefined,
           para_terceros: paraTerceros,
           paciente_nombre: paraTerceros ? pacienteNombre : undefined,
@@ -258,11 +324,32 @@ function Wizard({
 
       {step === 1 && (
         <div className="space-y-4">
+          {/* Elige el punto de encuentro (patrón DiDi: pin fijo, mapa móvil) */}
+          <div className="space-y-1.5">
+            <p className="text-sm font-medium text-slate-600">
+              Mueve el mapa hasta ubicar el pin en tu domicilio
+            </p>
+            <PickMap
+              lat={coords.lat}
+              lng={coords.lng}
+              onMove={(lat, lng) => setCoords({ lat, lng })}
+            />
+            <button
+              onClick={usarMiUbicacion}
+              disabled={geoBusy}
+              className="w-full rounded-xl border border-slate-300 py-2.5 text-sm font-medium disabled:opacity-40"
+            >
+              {geoBusy ? "Obteniendo ubicación…" : "🎯 Usar mi ubicación actual"}
+            </button>
+          </div>
           <label className="block text-sm">
             <span className="text-slate-600 font-medium">Dirección del domicilio</span>
             <input
               value={direccion}
-              onChange={(e) => setDireccion(e.target.value)}
+              onChange={(e) => {
+                dirManual.current = true;
+                setDireccion(e.target.value);
+              }}
               className="mt-1 w-full rounded-xl border border-slate-300 p-3"
               placeholder="Av. Antonio José de Sucre 305, Quito"
             />
@@ -543,6 +630,21 @@ function LiveView({ requestId, onExit }: { requestId: string; onExit: () => void
             Cancelar solicitud
           </button>
         </>
+      )}
+
+      {/* Mapa de seguimiento: profesional → domicilio (patrón DiDi) */}
+      {["asignada", "en_camino", "en_atencion"].includes(r.estado) && r.profesional && (
+        <div className="space-y-1.5">
+          <TrackMap
+            home={{ lat: r.lat, lng: r.lng }}
+            pro={r.profesional.pos ? { lat: r.profesional.pos.lat, lng: r.profesional.pos.lng } : null}
+          />
+          {r.estado === "en_camino" && r.profesional.pos?.eta_min != null && (
+            <p className="text-center text-sm font-semibold text-blue-800">
+              🚗 Llega en ~{r.profesional.pos.eta_min} min
+            </p>
+          )}
+        </div>
       )}
 
       {["asignada", "en_camino", "en_atencion", "completada", "calificada"].includes(r.estado) &&

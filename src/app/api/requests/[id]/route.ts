@@ -1,6 +1,50 @@
 import { NextRequest, NextResponse } from "next/server";
 import { one, q } from "@/lib/db";
-import { advanceWaves, logEvent } from "@/lib/matching/engine";
+import { advanceWaves, distanceKm, logEvent } from "@/lib/matching/engine";
+
+const SPEED_KMH = 30;        // velocidad urbana simulada del trayecto
+const MIN_TRAVEL_SEC = 120;  // trayecto nunca dura menos de 2 min (demo)
+
+/**
+ * Posición "en vivo" del profesional para el mapa de seguimiento.
+ * MVP: se interpola su avance desde su base hasta el domicilio según el tiempo
+ * transcurrido desde que marcó "en camino". En producción esto se reemplaza por
+ * GPS real del dispositivo del profesional (mismo shape de respuesta).
+ */
+async function proPosition(
+  requestId: string,
+  estado: string,
+  home: { lat: number; lng: number },
+  base: { lat: number | null; lng: number | null },
+): Promise<{ lat: number; lng: number; eta_min: number | null } | null> {
+  if (base.lat == null || base.lng == null)
+    return { lat: home.lat, lng: home.lng, eta_min: null };
+
+  if (estado === "asignada") {
+    const dist = distanceKm(base.lat, base.lng, home.lat, home.lng);
+    const travelSec = Math.max(MIN_TRAVEL_SEC, (dist / SPEED_KMH) * 3600);
+    return { lat: base.lat, lng: base.lng, eta_min: Math.ceil(travelSec / 60) };
+  }
+  if (estado === "en_camino") {
+    const ev = await one<{ created_at: string }>(
+      `SELECT created_at FROM request_events
+        WHERE request_id=$1 AND tipo='en_camino'
+        ORDER BY created_at DESC LIMIT 1`,
+      [requestId],
+    );
+    const start = ev ? new Date(ev.created_at).getTime() : Date.now();
+    const dist = distanceKm(base.lat, base.lng, home.lat, home.lng);
+    const travelSec = Math.max(MIN_TRAVEL_SEC, (dist / SPEED_KMH) * 3600);
+    const frac = Math.min((Date.now() - start) / (travelSec * 1000), 0.97);
+    return {
+      lat: base.lat + (home.lat - base.lat) * frac,
+      lng: base.lng + (home.lng - base.lng) * frac,
+      eta_min: Math.max(1, Math.ceil(((1 - frac) * travelSec) / 60)),
+    };
+  }
+  // en_atencion / completada / calificada → ya está en el domicilio
+  return { lat: home.lat, lng: home.lng, eta_min: 0 };
+}
 
 /**
  * GET /api/requests/:id — estado vivo de la solicitud.
@@ -49,16 +93,25 @@ export async function GET(
     [id],
   );
 
-  // Profesional asignado
+  // Profesional asignado (+ posición en vivo para el mapa de seguimiento)
   let profesional = null;
   if (r.professional_id) {
-    profesional = await one(
+    const p = await one<Record<string, unknown> & { lat: number | null; lng: number | null }>(
       `SELECT id, nombre, foto_url, bio, anios_experiencia, registro_senescyt,
               registro_acess, calificacion_promedio::float AS calificacion,
               total_servicios, telefono, lat, lng
          FROM professionals WHERE id=$1`,
       [r.professional_id as string],
     );
+    if (p) {
+      const pos = await proPosition(
+        id,
+        r.estado as string,
+        { lat: r.lat as number, lng: r.lng as number },
+        { lat: p.lat, lng: p.lng },
+      );
+      profesional = { ...p, pos };
+    }
   }
 
   return NextResponse.json({ ...r, social, bids, profesional });

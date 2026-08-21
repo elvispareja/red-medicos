@@ -31,7 +31,18 @@ y atiéndela desde `/pro` (elige un perfil de la misma especialidad).
 - **PGlite (PostgreSQL 18 embebido, WASM)** — Postgres real sin instalar nada;
   los datos viven en `./.data/red-medicos`. Para producción se apunta la capa
   `src/lib/db` a un Postgres gestionado (Neon/Supabase/RDS): **el SQL es idéntico**.
+- **Leaflet + OpenStreetMap** — mapas sin API key ni costo. Geocodificación
+  inversa best-effort con Nominatim (OSM).
 - **Zod** — validación de entrada en la API.
+
+## Mapas (patrón DiDi/inDrive)
+
+| Dónde | Qué hace |
+|---|---|
+| Home paciente | **Radar anónimo**: profesionales disponibles cercanos (posición desplazada ±150 m para proteger su ubicación real) |
+| Wizard "¿Dónde?" | **Elige el punto de encuentro**: pin fijo al centro, el mapa se arrastra debajo; botón "usar mi ubicación" (GPS) y dirección autocompletada por geocodificación inversa |
+| Espera/servicio (paciente) | **Seguimiento en vivo**: casa 🏠 + profesional 🧑‍⚕️ + línea de trayecto + ETA. En el MVP la posición se simula server-side (interpolación a 30 km/h desde que marca "en camino"); en producción se sustituye por el GPS del dispositivo del profesional con el mismo shape de API |
+| Servicio activo (profesional) | Mapa del domicilio del paciente + botón **"Navegar con Google Maps"** (deep link de navegación real) |
 
 ## Arquitectura
 

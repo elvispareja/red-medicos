@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { TrackMap } from "@/components/maps";
 
 /* ============================================================================
    App del Profesional:
@@ -32,6 +33,7 @@ type ActiveService = {
   referencia: string | null; motivo: string; paciente: string;
   paciente_nombre: string | null; para_terceros: boolean;
   tarifa_final: number; especialidad: string; icono: string;
+  lat: number; lng: number;
 };
 type Feed = {
   verificado: boolean;
@@ -169,6 +171,12 @@ function ProDashboard({ proId, profile }: { proId: string; profile: ProProfile }
               {feed.activa.estado.replace("_", " ")}
             </span>
           </div>
+          {/* Ubicación del domicilio del paciente */}
+          <TrackMap
+            home={{ lat: feed.activa.lat, lng: feed.activa.lng }}
+            pro={null}
+            className="h-44"
+          />
           <div className="text-sm space-y-1">
             <p><b>Paciente:</b> {feed.activa.para_terceros ? feed.activa.paciente_nombre : feed.activa.paciente}</p>
             <p><b>Dirección:</b> {feed.activa.direccion}</p>
@@ -183,10 +191,20 @@ function ProDashboard({ proId, profile }: { proId: string; profile: ProProfile }
             </button>
           )}
           {feed.activa.estado === "en_camino" && (
-            <button onClick={() => action(feed.activa!.id, "llegue")}
-              className="w-full rounded-xl bg-indigo-600 text-white py-3 font-semibold">
-              📍 Llegué al domicilio
-            </button>
+            <>
+              <a
+                href={`https://www.google.com/maps/dir/?api=1&destination=${feed.activa.lat},${feed.activa.lng}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block w-full rounded-xl border border-indigo-300 text-indigo-700 py-3 font-semibold text-center"
+              >
+                🧭 Navegar con Google Maps
+              </a>
+              <button onClick={() => action(feed.activa!.id, "llegue")}
+                className="w-full rounded-xl bg-indigo-600 text-white py-3 font-semibold">
+                📍 Llegué al domicilio
+              </button>
+            </>
           )}
           {feed.activa.estado === "en_atencion" && (
             <button onClick={() => action(feed.activa!.id, "finalizar")}
