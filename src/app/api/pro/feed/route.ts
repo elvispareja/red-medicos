@@ -105,5 +105,12 @@ export async function GET(req: NextRequest) {
     [proId],
   );
 
-  return NextResponse.json({ verificado: true, urgentes, programadas, activa });
+  return NextResponse.json({
+    verificado: true,
+    // posición del profesional para centrar su mapa de solicitudes cercanas
+    pos: pro.lat != null && pro.lng != null ? { lat: pro.lat, lng: pro.lng } : null,
+    urgentes,
+    programadas,
+    activa,
+  });
 }

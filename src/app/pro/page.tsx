@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { TrackMap } from "@/components/maps";
+import { RadarMap, TrackMap } from "@/components/maps";
 
 /* ============================================================================
    App del Profesional:
@@ -18,14 +18,14 @@ type UrgentCard = {
   id: string; codigo: string; direccion: string; referencia: string | null;
   motivo: string; requisitos: string[]; tarifa_ofertada: number;
   distancia_km: number; ola: number; especialidad: string; icono: string;
-  paciente_edad: number | null;
+  paciente_edad: number | null; lat: number; lng: number;
 };
 type ScheduledCard = {
   id: string; codigo: string; direccion: string; motivo: string;
   requisitos: string[]; programado_para: string | null;
   tarifa_ofertada: number; tarifa_recomendada: number;
   piso_tarifa: number; techo_tarifa: number; distancia_km: number | null;
-  especialidad: string; icono: string;
+  especialidad: string; icono: string; lat: number; lng: number;
   mi_oferta_estado: string | null; mi_oferta_monto: number | null;
 };
 type ActiveService = {
@@ -37,6 +37,7 @@ type ActiveService = {
 };
 type Feed = {
   verificado: boolean;
+  pos: { lat: number; lng: number } | null;
   urgentes: UrgentCard[]; programadas: ScheduledCard[];
   activa: ActiveService | null;
 };
@@ -162,6 +163,24 @@ function ProDashboard({ proId, profile }: { proId: string; profile: ProProfile }
         <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-sm text-rose-700">{error}</div>
       )}
 
+      {/* -------- Radar de solicitudes: pacientes cerca del profesional -------- */}
+      {feed.pos && !feed.activa && (
+        <div className="space-y-1.5">
+          <RadarMap
+            lat={feed.pos.lat}
+            lng={feed.pos.lng}
+            pros={[
+              // solicitudes urgentes en broadcast → ⚡ / programadas abiertas → 📅
+              ...feed.urgentes.map((u) => ({ lat: u.lat, lng: u.lng, icono: "⚡" })),
+              ...feed.programadas.map((s) => ({ lat: s.lat, lng: s.lng, icono: "📅" })),
+            ]}
+          />
+          <p className="text-xs text-slate-500 text-center">
+            Tú estás en el punto azul · ⚡ urgentes cerca de ti · 📅 programadas de tu especialidad
+          </p>
+        </div>
+      )}
+
       {/* -------- Servicio activo -------- */}
       {feed.activa && (
         <section className="rounded-2xl border-2 border-indigo-300 bg-indigo-50 p-4 space-y-3">
@@ -171,10 +190,10 @@ function ProDashboard({ proId, profile }: { proId: string; profile: ProProfile }
               {feed.activa.estado.replace("_", " ")}
             </span>
           </div>
-          {/* Ubicación del domicilio del paciente */}
+          {/* Domicilio del paciente 🏠 + tu posición 🧑‍⚕️ */}
           <TrackMap
             home={{ lat: feed.activa.lat, lng: feed.activa.lng }}
-            pro={null}
+            pro={feed.pos}
             className="h-44"
           />
           <div className="text-sm space-y-1">
