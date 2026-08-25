@@ -10,7 +10,7 @@ export async function GET() {
   }>(
     `SELECT id, nombre, descripcion, icono, tarifa_base, tarifa_minima,
             recargo_urgencia, permite_urgencia, duracion_min
-       FROM specialties WHERE activo = true ORDER BY orden`,
+       FROM specialties WHERE activo = 1 ORDER BY orden`,
   );
   const data = rows.map((s) => {
     const t = {

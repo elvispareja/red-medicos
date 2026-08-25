@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
   const rows = await q<{ id: string; lat: number; lng: number; icono: string }>(
     `SELECT p.id, p.lat, p.lng, s.icono
        FROM professionals p JOIN specialties s ON s.id = p.specialty_id
-      WHERE p.estado_verificacion='aprobado' AND p.disponible=true
+      WHERE p.estado_verificacion='aprobado' AND p.disponible=1
         AND p.lat IS NOT NULL
         ${specialty ? "AND p.specialty_id = $1" : ""}`,
     specialty ? [specialty] : [],

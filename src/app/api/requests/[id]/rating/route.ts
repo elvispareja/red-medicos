@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { randomUUID } from "crypto";
 import { z } from "zod";
 import { one, q } from "@/lib/db";
 import { logEvent } from "@/lib/matching/engine";
@@ -33,9 +34,9 @@ export async function POST(
 
   try {
     await q(
-      `INSERT INTO ratings (request_id, autor_tipo, estrellas, comentario)
-       VALUES ($1,$2,$3,$4)`,
-      [id, d.autor_tipo, d.estrellas, d.comentario ?? null],
+      `INSERT INTO ratings (id, request_id, autor_tipo, estrellas, comentario)
+       VALUES ($1,$2,$3,$4,$5)`,
+      [randomUUID(), id, d.autor_tipo, d.estrellas, d.comentario ?? null],
     );
   } catch {
     return NextResponse.json({ error: "Ya calificaste este servicio." }, { status: 409 });
@@ -46,7 +47,7 @@ export async function POST(
     await q(
       `UPDATE professionals SET
          calificacion_promedio = ROUND(
-           (calificacion_promedio * total_calificaciones + $2)::numeric
+           (calificacion_promedio * total_calificaciones + $2)
            / (total_calificaciones + 1), 2),
          total_calificaciones = total_calificaciones + 1
        WHERE id=$1`,
@@ -56,7 +57,7 @@ export async function POST(
 
   // Si ambos calificaron → estado final 'calificada'
   const n = await one<{ n: number }>(
-    `SELECT count(*)::int AS n FROM ratings WHERE request_id=$1`,
+    `SELECT count(*) AS n FROM ratings WHERE request_id=$1`,
     [id],
   );
   if (n!.n >= 2)

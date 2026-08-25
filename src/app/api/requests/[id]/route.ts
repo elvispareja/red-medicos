@@ -58,33 +58,30 @@ export async function GET(
 
   await advanceWaves(id); // avanza olas / expira si corresponde
 
-  const r = await one<Record<string, unknown>>(
-    `SELECT r.*, r.tarifa_recomendada::float AS tarifa_recomendada,
-            r.piso_tarifa::float AS piso_tarifa,
-            r.techo_tarifa::float AS techo_tarifa,
-            r.tarifa_ofertada::float AS tarifa_ofertada,
-            r.tarifa_final::float AS tarifa_final,
-            s.nombre AS especialidad, s.icono
+  const r = await one<Record<string, unknown> & { requisitos: string; adjuntos: string }>(
+    `SELECT r.*, s.nombre AS especialidad, s.icono
        FROM service_requests r
        JOIN specialties s ON s.id = r.specialty_id
       WHERE r.id = $1`,
     [id],
   );
   if (!r) return NextResponse.json({ error: "No existe" }, { status: 404 });
+  (r as unknown as Record<string, unknown>).requisitos = JSON.parse(r.requisitos ?? "[]");
+  (r as unknown as Record<string, unknown>).adjuntos = JSON.parse(r.adjuntos ?? "[]");
 
   // Prueba social: cuántos profesionales están viendo la solicitud
   const social = await one<{ notificados: number; vieron: number }>(
-    `SELECT count(*)::int AS notificados,
-            count(*) FILTER (WHERE estado='visto')::int AS vieron
+    `SELECT count(*) AS notificados,
+            count(*) FILTER (WHERE estado='visto') AS vieron
        FROM broadcast_targets WHERE request_id=$1`,
     [id],
   );
 
   // Ofertas (programado)
   const bids = await q(
-    `SELECT b.id, b.monto_propuesto::float AS monto_propuesto, b.mensaje,
+    `SELECT b.id, b.monto_propuesto AS monto_propuesto, b.mensaje,
             b.eta_minutos, b.estado, b.created_at,
-            p.id AS professional_id, p.nombre, p.calificacion_promedio::float AS calificacion,
+            p.id AS professional_id, p.nombre, p.calificacion_promedio AS calificacion,
             p.total_servicios, p.anios_experiencia, p.registro_senescyt,
             p.foto_url
        FROM bids b JOIN professionals p ON p.id = b.professional_id
@@ -98,7 +95,7 @@ export async function GET(
   if (r.professional_id) {
     const p = await one<Record<string, unknown> & { lat: number | null; lng: number | null }>(
       `SELECT id, nombre, foto_url, bio, anios_experiencia, registro_senescyt,
-              registro_acess, calificacion_promedio::float AS calificacion,
+              registro_acess, calificacion_promedio AS calificacion,
               total_servicios, telefono, lat, lng
          FROM professionals WHERE id=$1`,
       [r.professional_id as string],
@@ -114,7 +111,13 @@ export async function GET(
     }
   }
 
-  return NextResponse.json({ ...r, social, bids, profesional });
+  // Pago registrado (si existe)
+  const pago = await one(
+    `SELECT metodo, monto AS monto, created_at FROM payments WHERE request_id=$1`,
+    [id],
+  );
+
+  return NextResponse.json({ ...r, social, bids, profesional, pago });
 }
 
 /**

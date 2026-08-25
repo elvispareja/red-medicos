@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { randomUUID } from "crypto";
 import { z } from "zod";
 import { one, q, shortCode } from "@/lib/db";
 import { computeBand, validateOffer } from "@/lib/matching/pricing";
@@ -48,7 +49,7 @@ export async function POST(req: NextRequest) {
     permite_urgencia: boolean;
   }>(
     `SELECT tarifa_base, tarifa_minima, recargo_urgencia, permite_urgencia
-       FROM specialties WHERE id=$1 AND activo=true`,
+       FROM specialties WHERE id=$1 AND activo=1`,
     [d.specialty_id],
   );
   if (!spec)
@@ -79,15 +80,15 @@ export async function POST(req: NextRequest) {
 
   const row = await one<{ id: string; codigo: string }>(
     `INSERT INTO service_requests
-       (codigo, patient_id, specialty_id, tipo_servicio, lat, lng, direccion,
+       (id, codigo, patient_id, specialty_id, tipo_servicio, lat, lng, direccion,
         referencia, para_terceros, paciente_nombre, paciente_edad, motivo,
         requisitos, programado_para, expira_at, tarifa_recomendada, piso_tarifa,
         techo_tarifa, tarifa_ofertada, consentimiento_lopdp, consentimiento_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,true,now())
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,1,datetime('now'))
      RETURNING id, codigo`,
     [
-      shortCode(), d.patient_id, d.specialty_id, d.tipo_servicio, d.lat, d.lng,
-      d.direccion, d.referencia ?? null, d.para_terceros,
+      randomUUID(), shortCode(), d.patient_id, d.specialty_id, d.tipo_servicio, d.lat, d.lng,
+      d.direccion, d.referencia ?? null, d.para_terceros ? 1 : 0,
       d.paciente_nombre ?? null, d.paciente_edad ?? null, d.motivo,
       JSON.stringify(d.requisitos), d.programado_para ?? null, expira,
       band.recomendada, band.piso, band.techo, d.tarifa_ofertada,
@@ -114,8 +115,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "patient_id requerido" }, { status: 400 });
   const rows = await q(
     `SELECT r.id, r.codigo, r.tipo_servicio, r.estado, r.direccion, r.motivo,
-            r.tarifa_ofertada::float AS tarifa_ofertada,
-            r.tarifa_final::float AS tarifa_final,
+            r.tarifa_ofertada AS tarifa_ofertada,
+            r.tarifa_final AS tarifa_final,
             r.created_at, r.programado_para,
             s.nombre AS especialidad, s.icono,
             p.nombre AS profesional_nombre

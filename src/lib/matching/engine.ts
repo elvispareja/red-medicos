@@ -13,6 +13,7 @@
  * necesitar un job scheduler en el MVP — en producción se mueve a un
  * worker (BullMQ / pg_cron) sin cambiar la lógica.
  */
+import { randomUUID } from "crypto";
 import { q, one } from "@/lib/db";
 
 export const WAVE_RADII_KM = [3, 5, 8];
@@ -105,7 +106,7 @@ async function broadcastWave(requestId: string, ola: number) {
        FROM professionals p
       WHERE p.specialty_id = $1
         AND p.estado_verificacion = 'aprobado'
-        AND p.disponible = true
+        AND p.disponible = 1
         AND p.lat IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM broadcast_targets bt
                          WHERE bt.request_id = $2 AND bt.professional_id = p.id)`,
@@ -117,16 +118,16 @@ async function broadcastWave(requestId: string, ola: number) {
     const d = distanceKm(req.lat, req.lng, c.lat, c.lng);
     if (d <= radio) {
       await q(
-        `INSERT INTO broadcast_targets (request_id, professional_id, ola, distancia_km)
-         VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`,
-        [requestId, c.id, ola, Math.round(d * 100) / 100],
+        `INSERT INTO broadcast_targets (id, request_id, professional_id, ola, distancia_km)
+         VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
+        [randomUUID(), requestId, c.id, ola, Math.round(d * 100) / 100],
       );
       added++;
     }
   }
 
   await q(
-    `UPDATE service_requests SET ola_actual=$2, ola_actualizada_at=now() WHERE id=$1`,
+    `UPDATE service_requests SET ola_actual=$2, ola_actualizada_at=datetime('now') WHERE id=$1`,
     [requestId, ola],
   );
   await logEvent(requestId, "ola_avanzada", "sistema", null, { ola, radio, notificados: added });
@@ -151,7 +152,7 @@ export async function acceptUrgent(
 
   const updated = await q<{ id: string }>(
     `UPDATE service_requests
-        SET estado='asignada', professional_id=$2, asignada_at=now(),
+        SET estado='asignada', professional_id=$2, asignada_at=datetime('now'),
             tarifa_final=tarifa_ofertada
       WHERE id=$1 AND estado='publicada' AND professional_id IS NULL
       RETURNING id`,
@@ -182,7 +183,7 @@ export async function acceptBid(
   bidId: string,
 ): Promise<{ ok: boolean; error?: string }> {
   const bid = await one<{ id: string; professional_id: string; monto_propuesto: number; estado: string }>(
-    `SELECT id, professional_id, monto_propuesto::float AS monto_propuesto, estado
+    `SELECT id, professional_id, monto_propuesto, estado
        FROM bids WHERE id=$1 AND request_id=$2`,
     [bidId, requestId],
   );
@@ -191,7 +192,7 @@ export async function acceptBid(
 
   const updated = await q<{ id: string }>(
     `UPDATE service_requests
-        SET estado='asignada', professional_id=$2, asignada_at=now(), tarifa_final=$3
+        SET estado='asignada', professional_id=$2, asignada_at=datetime('now'), tarifa_final=$3
       WHERE id=$1 AND estado='publicada' AND professional_id IS NULL
       RETURNING id`,
     [requestId, bid.professional_id, bid.monto_propuesto],
@@ -227,7 +228,7 @@ export async function transition(
   if (!TRANSITIONS[from]?.includes(to))
     return { ok: false, error: `Transición inválida: ${from} → ${to}` };
   const extra =
-    to === "completada" ? ", completada_at=now()" : "";
+    to === "completada" ? ", completada_at=datetime('now')" : "";
   const rows = await q<{ id: string }>(
     `UPDATE service_requests SET estado=$3${extra} WHERE id=$1 AND estado=$2 RETURNING id`,
     [requestId, from, to],
@@ -245,8 +246,8 @@ export async function logEvent(
   detalle: Record<string, unknown>,
 ) {
   await q(
-    `INSERT INTO request_events (request_id, tipo, actor_tipo, actor_id, detalle)
-     VALUES ($1,$2,$3,$4,$5)`,
-    [requestId, tipo, actorTipo, actorId, JSON.stringify(detalle)],
+    `INSERT INTO request_events (id, request_id, tipo, actor_tipo, actor_id, detalle)
+     VALUES ($1,$2,$3,$4,$5,$6)`,
+    [randomUUID(), requestId, tipo, actorTipo, actorId, JSON.stringify(detalle)],
   );
 }

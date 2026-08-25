@@ -9,6 +9,7 @@
    - PickMap   : "elige el punto de encuentro" — pin fijo al centro, el mapa
                  se arrastra debajo (patrón DiDi)
    - TrackMap  : seguimiento del servicio — casa + profesional + trayecto
+   - TrailMap  : rastro histórico — polilínea de dónde estuvo el profesional
    ========================================================================== */
 
 import { useEffect, useRef } from "react";
@@ -79,6 +80,62 @@ export function RadarMap({
       L.marker([p.lat, p.lng], { icon: emojiIcon(L, p.icono, 22), interactive: false }).addTo(m),
     );
   }, [pros]);
+
+  return <div ref={el} className={`rm-map-wrap w-full rounded-2xl ${className}`} />;
+}
+
+/* -------------------------------------------------------------- TrailMap -- */
+function fmtHora(iso: string) {
+  return new Date(iso.replace(" ", "T") + "Z").toLocaleString("es-EC", {
+    day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
+  });
+}
+
+export function TrailMap({
+  points, className = "h-64",
+}: {
+  points: { lat: number; lng: number; created_at: string }[];
+  className?: string;
+}) {
+  const el = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<LMap | null>(null);
+  const layerRef = useRef<{ line: LPolyline | null; markers: LMarker[] }>({ line: null, markers: [] });
+
+  useEffect(() => {
+    let disposed = false;
+    (async () => {
+      const L = (await import("leaflet")).default;
+      if (disposed || !el.current || mapRef.current) return;
+      const m = L.map(el.current, { zoomControl: true }).setView(
+        points[0] ? [points[0].lat, points[0].lng] : [-0.1807, -78.4678],
+        14,
+      );
+      L.tileLayer(TILES, { attribution: ATTR }).addTo(m);
+      mapRef.current = m;
+
+      if (points.length) {
+        const latlngs = points.map((p) => [p.lat, p.lng] as [number, number]);
+        layerRef.current.line = L.polyline(latlngs, { color: "#4f46e5", weight: 4, opacity: 0.75 }).addTo(m);
+
+        // puntos intermedios: círculo pequeño con hora exacta al tocar
+        const intermedios = points.slice(1, -1).map((p, i) =>
+          L.circleMarker([p.lat, p.lng], { radius: 5, color: "#4f46e5", fillColor: "#fff", fillOpacity: 1, weight: 2 })
+            .bindPopup(`🕓 ${fmtHora(p.created_at)}`)
+            .addTo(m),
+        );
+        const inicio = L.marker(latlngs[0], { icon: emojiIcon(L, "🟢", 22) })
+          .bindPopup(`Inicio · ${fmtHora(points[0].created_at)}`)
+          .addTo(m);
+        const fin = L.marker(latlngs[latlngs.length - 1], { icon: emojiIcon(L, "🔴", 22) })
+          .bindPopup(`Último · ${fmtHora(points[points.length - 1].created_at)}`)
+          .addTo(m);
+        layerRef.current.markers = [inicio, fin, ...(intermedios as unknown as LMarker[])];
+        m.fitBounds(L.latLngBounds(latlngs).pad(0.2));
+      }
+    })();
+    return () => { disposed = true; mapRef.current?.remove(); mapRef.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [points]);
 
   return <div ref={el} className={`rm-map-wrap w-full rounded-2xl ${className}`} />;
 }

@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
 
   // Transiciones del servicio en curso — sólo el profesional asignado
   const r = await one<{ estado: string; professional_id: string | null; tarifa_final: number | null }>(
-    `SELECT estado, professional_id, tarifa_final::float AS tarifa_final
+    `SELECT estado, professional_id, tarifa_final AS tarifa_final
        FROM service_requests WHERE id=$1`,
     [request_id],
   );

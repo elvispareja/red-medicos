@@ -14,7 +14,7 @@ export async function GET() {
   );
   const profesionales = await q(
     `SELECT p.id, p.nombre, p.estado_verificacion, p.disponible,
-            p.calificacion_promedio::float AS calificacion,
+            p.calificacion_promedio AS calificacion,
             s.nombre AS especialidad, s.icono
        FROM professionals p JOIN specialties s ON s.id=p.specialty_id
       ORDER BY p.created_at`,

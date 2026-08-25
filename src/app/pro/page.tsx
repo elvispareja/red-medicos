@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { RadarMap, TrackMap } from "@/components/maps";
+import { ChatPanel } from "@/components/chat";
+import { clearSession, requireRole } from "@/lib/session";
 
 /* ============================================================================
    App del Profesional:
@@ -43,73 +45,44 @@ type Feed = {
 };
 
 export default function ProApp() {
-  const [pros, setPros] = useState<ProProfile[]>([]);
-  const [proId, setProId] = useState<string | null>(null);
+  const [profile, setProfile] = useState<ProProfile | null>(null);
 
   useEffect(() => {
-    fetch("/api/session")
-      .then((r) => r.json())
-      .then((s) => setPros(s.profesionales));
+    const s = requireRole("profesional");
+    if (s) setProfile(s.user);
   }, []);
-
-  const active = pros.find((p) => p.id === proId);
 
   return (
     <main className="mx-auto max-w-lg min-h-screen bg-white shadow-sm">
-      <div className="sticky top-0 z-10 bg-indigo-600 text-white px-4 py-3 flex items-center gap-3">
-        <Link href="/" className="text-indigo-200 hover:text-white">←</Link>
+      <div className="sticky top-0 z-10 bg-[#0b3b39] text-white px-4 py-3 flex items-center gap-3">
+        <Link href="/" className="text-[#9ec3bd] hover:text-white">←</Link>
         <span className="font-semibold flex-1">Red Médicos · Profesional</span>
-        {active && (
-          <button onClick={() => setProId(null)} className="text-xs text-indigo-200 underline">
-            cambiar
+        {profile && (
+          <button
+            onClick={() => { clearSession(); window.location.assign("/login?rol=profesional"); }}
+            className="text-xs text-[#9ec3bd] underline"
+          >
+            salir
           </button>
         )}
       </div>
       <div className="p-4 pb-24">
-        {!proId ? (
-          <ProfilePicker pros={pros} onPick={setProId} />
+        {!profile ? (
+          <p className="text-center text-inkmuted/70 py-20">Cargando…</p>
         ) : (
-          <ProDashboard proId={proId} profile={active!} />
+          <ProDashboard proId={profile.id} profile={profile} />
         )}
       </div>
     </main>
   );
 }
 
-function ProfilePicker({ pros, onPick }: { pros: ProProfile[]; onPick: (id: string) => void }) {
-  return (
-    <div className="space-y-3">
-      <h1 className="font-bold text-lg">Ingresa con tu perfil</h1>
-      <p className="text-sm text-slate-500">
-        (Demo del MVP: elige un profesional. En producción esto es login con OTP.)
-      </p>
-      {pros.map((p) => (
-        <button
-          key={p.id}
-          onClick={() => onPick(p.id)}
-          className="w-full rounded-2xl border border-slate-200 p-4 text-left hover:border-indigo-500 transition flex items-center gap-3"
-        >
-          <span className="text-2xl">{p.icono}</span>
-          <span className="flex-1">
-            <span className="font-semibold block">{p.nombre}</span>
-            <span className="text-xs text-slate-500">
-              {p.especialidad} · ⭐ {Number(p.calificacion).toFixed(1)}
-            </span>
-          </span>
-          {p.estado_verificacion === "aprobado" ? (
-            <span className="text-xs text-emerald-700 bg-emerald-50 rounded-full px-2 py-1">✓ verificado</span>
-          ) : (
-            <span className="text-xs text-amber-700 bg-amber-50 rounded-full px-2 py-1">{p.estado_verificacion}</span>
-          )}
-        </button>
-      ))}
-    </div>
-  );
-}
+/* ------------------------------------------------------------ Dashboard -- */
 
 function ProDashboard({ proId, profile }: { proId: string; profile: ProProfile }) {
   const [feed, setFeed] = useState<Feed | null>(null);
   const [bidFor, setBidFor] = useState<ScheduledCard | null>(null);
+  const [tab, setTab] = useState<"solicitudes" | "ganancias">("solicitudes");
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -124,6 +97,35 @@ function ProDashboard({ proId, profile }: { proId: string; profile: ProProfile }
     return () => { if (timer.current) clearInterval(timer.current); };
   }, [load]);
 
+  /* Rastro de ubicación: mientras el profesional está en la app, reporta
+     su posición cada 20s para que quede en el histórico (ver en Backoffice). */
+  const activeReqId = useRef<string | null>(null);
+  useEffect(() => { activeReqId.current = feed?.activa?.id ?? null; }, [feed?.activa?.id]);
+  useEffect(() => {
+    if (!navigator.geolocation) return;
+    const report = () => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          fetch("/api/pro/location", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              professional_id: proId,
+              lat: pos.coords.latitude,
+              lng: pos.coords.longitude,
+              request_id: activeReqId.current,
+            }),
+          }).catch(() => {});
+        },
+        () => {},
+        { enableHighAccuracy: true },
+      );
+    };
+    report();
+    const id = setInterval(report, 20000);
+    return () => clearInterval(id);
+  }, [proId]);
+
   async function action(requestId: string, a: string) {
     setError(null);
     const res = await fetch("/api/pro/actions", {
@@ -135,7 +137,7 @@ function ProDashboard({ proId, profile }: { proId: string; profile: ProProfile }
     load();
   }
 
-  if (!feed) return <p className="text-center text-slate-400 py-20">Cargando…</p>;
+  if (!feed) return <p className="text-center text-inkmuted/70 py-20">Cargando…</p>;
 
   if (!feed.verificado)
     return (
@@ -155,13 +157,29 @@ function ProDashboard({ proId, profile }: { proId: string; profile: ProProfile }
         <span className="text-3xl">{profile.icono}</span>
         <div>
           <h1 className="font-bold">{profile.nombre}</h1>
-          <p className="text-xs text-slate-500">{profile.especialidad} · disponible</p>
+          <p className="text-xs text-inkmuted">{profile.especialidad} · disponible</p>
         </div>
       </div>
 
       {error && (
-        <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-sm text-rose-700">{error}</div>
+        <div className="rounded-xl bg-coral-tint border border-[#f5c9bf] p-3 text-sm text-[#b33c2b]">{error}</div>
       )}
+
+      <div className="flex gap-1 rounded-xl bg-sandline/50 p-1">
+        {(["solicitudes", "ganancias"] as const).map((t) => (
+          <button
+            key={t}
+            onClick={() => setTab(t)}
+            className={`flex-1 rounded-lg py-2 text-sm font-semibold capitalize transition ${tab === t ? "bg-white shadow-sm" : "text-inkmuted"}`}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+
+      {tab === "ganancias" && <EarningsView proId={proId} />}
+
+      {tab === "solicitudes" && (<>
 
       {/* -------- Radar de solicitudes: pacientes cerca del profesional -------- */}
       {feed.pos && !feed.activa && (
@@ -175,7 +193,7 @@ function ProDashboard({ proId, profile }: { proId: string; profile: ProProfile }
               ...feed.programadas.map((s) => ({ lat: s.lat, lng: s.lng, icono: "📅" })),
             ]}
           />
-          <p className="text-xs text-slate-500 text-center">
+          <p className="text-xs text-inkmuted text-center">
             Tú estás en el punto azul · ⚡ urgentes cerca de ti · 📅 programadas de tu especialidad
           </p>
         </div>
@@ -183,10 +201,10 @@ function ProDashboard({ proId, profile }: { proId: string; profile: ProProfile }
 
       {/* -------- Servicio activo -------- */}
       {feed.activa && (
-        <section className="rounded-2xl border-2 border-indigo-300 bg-indigo-50 p-4 space-y-3">
+        <section className="rounded-2xl border-[1.5px] border-[#8fbcb6] bg-brand-tint p-4 space-y-3">
           <div className="flex justify-between items-center">
-            <h2 className="font-bold text-indigo-900">Servicio en curso · {feed.activa.codigo}</h2>
-            <span className="text-xs bg-indigo-600 text-white rounded-full px-2 py-1">
+            <h2 className="font-bold text-brand-dark">Servicio en curso · {feed.activa.codigo}</h2>
+            <span className="text-xs bg-[#0b3b39] text-white rounded-full px-2 py-1">
               {feed.activa.estado.replace("_", " ")}
             </span>
           </div>
@@ -203,9 +221,14 @@ function ProDashboard({ proId, profile }: { proId: string; profile: ProProfile }
             <p><b>Motivo:</b> {feed.activa.motivo}</p>
             <p><b>Tarifa:</b> ${Number(feed.activa.tarifa_final).toFixed(2)}</p>
           </div>
+          <ChatPanel
+            requestId={feed.activa.id}
+            autorTipo="profesional"
+            titulo={feed.activa.para_terceros ? feed.activa.paciente_nombre ?? "Paciente" : feed.activa.paciente}
+          />
           {feed.activa.estado === "asignada" && (
             <button onClick={() => action(feed.activa!.id, "iniciar_camino")}
-              className="w-full rounded-xl bg-indigo-600 text-white py-3 font-semibold">
+              className="w-full rounded-xl bg-[#0b3b39] text-white py-3 font-semibold">
               🚗 Iniciar trayecto
             </button>
           )}
@@ -215,19 +238,19 @@ function ProDashboard({ proId, profile }: { proId: string; profile: ProProfile }
                 href={`https://www.google.com/maps/dir/?api=1&destination=${feed.activa.lat},${feed.activa.lng}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="block w-full rounded-xl border border-indigo-300 text-indigo-700 py-3 font-semibold text-center"
+                className="block w-full rounded-xl border border-[#8fbcb6] text-brand py-3 font-semibold text-center"
               >
                 🧭 Navegar con Google Maps
               </a>
               <button onClick={() => action(feed.activa!.id, "llegue")}
-                className="w-full rounded-xl bg-indigo-600 text-white py-3 font-semibold">
+                className="w-full rounded-xl bg-[#0b3b39] text-white py-3 font-semibold">
                 📍 Llegué al domicilio
               </button>
             </>
           )}
           {feed.activa.estado === "en_atencion" && (
             <button onClick={() => action(feed.activa!.id, "finalizar")}
-              className="w-full rounded-xl bg-emerald-600 text-white py-3 font-semibold">
+              className="w-full rounded-xl bg-brand text-white py-3 font-semibold">
               ✅ Finalizar atención
             </button>
           )}
@@ -236,20 +259,20 @@ function ProDashboard({ proId, profile }: { proId: string; profile: ProProfile }
 
       {/* -------- Urgentes (broadcast por olas) -------- */}
       <section className="space-y-2">
-        <h2 className="font-bold text-sm text-slate-600">
+        <h2 className="font-bold text-sm text-[#4a5a56]">
           ⚡ Urgentes cerca de ti ({feed.urgentes.length})
         </h2>
         {feed.urgentes.length === 0 && (
-          <p className="text-sm text-slate-400">Sin solicitudes urgentes por ahora.</p>
+          <p className="text-sm text-inkmuted/70">Sin solicitudes urgentes por ahora.</p>
         )}
         {feed.urgentes.map((u) => (
-          <div key={u.id} className="rounded-2xl border border-amber-300 bg-amber-50 p-4 space-y-2">
+          <div key={u.id} className="rounded-2xl border-[1.5px] border-[#f0b7ab] bg-white shadow-[0_6px_18px_rgba(232,96,76,0.10)] p-4 space-y-2">
             <div className="flex justify-between">
               <div className="font-semibold">{u.icono} {u.especialidad}</div>
               <div className="text-lg font-bold">${Number(u.tarifa_ofertada).toFixed(2)}</div>
             </div>
-            <p className="text-sm text-slate-700">{u.motivo}</p>
-            <div className="text-xs text-slate-500">
+            <p className="text-sm text-[#33413e]">{u.motivo}</p>
+            <div className="text-xs text-inkmuted">
               📍 {u.direccion} · a {Number(u.distancia_km).toFixed(1)} km · ola {u.ola}
               {u.paciente_edad != null && ` · paciente ${u.paciente_edad} años`}
             </div>
@@ -262,11 +285,11 @@ function ProDashboard({ proId, profile }: { proId: string; profile: ProProfile }
             )}
             <div className="grid grid-cols-2 gap-2 pt-1">
               <button onClick={() => action(u.id, "rechazar_urgente")}
-                className="rounded-xl border border-slate-300 py-2.5 text-sm">
+                className="rounded-xl border border-sandline py-2.5 text-sm">
                 Rechazar
               </button>
               <button onClick={() => action(u.id, "aceptar_urgente")}
-                className="rounded-xl bg-emerald-600 text-white py-2.5 text-sm font-semibold">
+                className="rounded-xl bg-brand text-white py-2.5 text-sm font-semibold">
                 Aceptar servicio
               </button>
             </div>
@@ -276,38 +299,40 @@ function ProDashboard({ proId, profile }: { proId: string; profile: ProProfile }
 
       {/* -------- Programadas (modelo postulación) -------- */}
       <section className="space-y-2">
-        <h2 className="font-bold text-sm text-slate-600">
+        <h2 className="font-bold text-sm text-[#4a5a56]">
           📅 Programadas de tu especialidad ({feed.programadas.length})
         </h2>
         {feed.programadas.length === 0 && (
-          <p className="text-sm text-slate-400">No hay solicitudes programadas abiertas.</p>
+          <p className="text-sm text-inkmuted/70">No hay solicitudes programadas abiertas.</p>
         )}
         {feed.programadas.map((s) => (
-          <div key={s.id} className="rounded-2xl border border-slate-200 p-4 space-y-2">
+          <div key={s.id} className="rounded-2xl border border-sandline bg-white shadow-[0_1px_2px_rgba(28,43,42,0.05)] p-4 space-y-2">
             <div className="flex justify-between">
               <div className="font-semibold">{s.icono} {s.especialidad}</div>
               <div className="text-lg font-bold">${Number(s.tarifa_ofertada).toFixed(2)}</div>
             </div>
-            <p className="text-sm text-slate-700">{s.motivo}</p>
-            <div className="text-xs text-slate-500">
+            <p className="text-sm text-[#33413e]">{s.motivo}</p>
+            <div className="text-xs text-inkmuted">
               📍 {s.direccion}
               {s.distancia_km != null && ` · a ${s.distancia_km} km`}
               {s.programado_para &&
                 ` · ${new Date(s.programado_para).toLocaleString("es-EC", { dateStyle: "medium", timeStyle: "short" })}`}
             </div>
             {s.mi_oferta_estado === "enviada" ? (
-              <div className="rounded-xl bg-blue-50 border border-blue-200 p-2.5 text-sm text-blue-800 text-center">
+              <div className="rounded-xl bg-brand-tint border border-[#cfe2de] p-2.5 text-sm text-brand-dark text-center">
                 Tu oferta de ${Number(s.mi_oferta_monto).toFixed(2)} fue enviada. Esperando al paciente…
               </div>
             ) : (
               <button onClick={() => setBidFor(s)}
-                className="w-full rounded-xl bg-slate-900 text-white py-2.5 text-sm font-semibold">
+                className="w-full rounded-xl bg-ink text-white py-2.5 text-sm font-semibold">
                 Aceptar tarifa u ofertar
               </button>
             )}
           </div>
         ))}
       </section>
+
+      </>)}
 
       {bidFor && (
         <BidModal
@@ -351,9 +376,9 @@ function BidModal({
       >
         <div className="flex justify-between items-center">
           <h3 className="font-bold">Tu oferta</h3>
-          <button onClick={onClose} className="text-slate-400">✕</button>
+          <button onClick={onClose} className="text-inkmuted/70">✕</button>
         </div>
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-inkmuted">
           El paciente ofrece <b>${Number(card.tarifa_ofertada).toFixed(2)}</b>. Puedes aceptar
           ese valor o contraofertar dentro de la banda permitida
           (${Number(card.piso_tarifa).toFixed(2)} – ${Number(card.techo_tarifa).toFixed(2)}).
@@ -361,26 +386,90 @@ function BidModal({
         <div className="flex items-center justify-center gap-4">
           <button
             onClick={() => setMonto((m) => Math.max(card.piso_tarifa, +(m - 1).toFixed(2)))}
-            className="h-10 w-10 rounded-full border border-slate-300 text-lg"
+            className="h-10 w-10 rounded-full border border-sandline text-lg"
           >−</button>
-          <div className="text-3xl font-bold tabular-nums">${monto.toFixed(2)}</div>
+          <div className="font-display text-4xl font-bold tabular-nums">${monto.toFixed(2)}</div>
           <button
             onClick={() => setMonto((m) => Math.min(card.techo_tarifa, +(m + 1).toFixed(2)))}
-            className="h-10 w-10 rounded-full border border-slate-300 text-lg"
+            className="h-10 w-10 rounded-full border border-sandline text-lg"
           >+</button>
         </div>
         <input
           value={mensaje}
           onChange={(e) => setMensaje(e.target.value)}
           placeholder="Mensaje al paciente (opcional)"
-          className="w-full rounded-xl border border-slate-300 p-3 text-sm"
+          className="w-full rounded-xl border border-sandline p-3 text-sm"
         />
         <button
           onClick={() => onSubmit(monto, mensaje)}
-          className="w-full rounded-2xl bg-indigo-600 text-white py-3.5 font-semibold"
+          className="w-full rounded-2xl bg-[#0b3b39] text-white py-3.5 font-semibold"
         >
           Enviar oferta
         </button>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------- Ganancias -- */
+type Earnings = {
+  servicios: number; bruto: number; comision: number; neto: number;
+  movimientos: {
+    id: string; codigo: string; especialidad: string; icono: string;
+    tarifa_final: number | null; comision: number | null;
+    metodo: string | null; completada_at: string | null; tipo_servicio: string;
+  }[];
+};
+
+function EarningsView({ proId }: { proId: string }) {
+  const [data, setData] = useState<Earnings | null>(null);
+
+  useEffect(() => {
+    fetch(`/api/pro/earnings?professional_id=${proId}`)
+      .then((r) => r.json())
+      .then(setData)
+      .catch(() => {});
+  }, [proId]);
+
+  if (!data) return <p className="text-center text-inkmuted/70 py-10">Cargando…</p>;
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-2xl bg-[#0b3b39] text-white p-5">
+        <div className="text-xs font-medium text-[#8fbcb6]">Neto a recibir</div>
+        <div className="font-display text-4xl font-extrabold tabular-nums mt-1">
+          ${data.neto.toFixed(2)}
+        </div>
+        <div className="flex gap-4 mt-2 text-xs font-semibold text-[#9ec3bd]">
+          <span>{data.servicios} servicio{data.servicios !== 1 ? "s" : ""}</span>
+          <span>Bruto ${data.bruto.toFixed(2)}</span>
+        </div>
+      </div>
+      <div className="rounded-2xl border border-sandline bg-white shadow-[0_1px_2px_rgba(28,43,42,0.05)] p-4 flex justify-between text-sm">
+        <span className="text-inkmuted">Comisión de plataforma (18%)</span>
+        <span className="font-bold">− ${data.comision.toFixed(2)}</span>
+      </div>
+      <h2 className="font-bold text-sm text-[#4a5a56]">Movimientos</h2>
+      {data.movimientos.length === 0 && (
+        <p className="text-sm text-inkmuted/70">Aún no tienes servicios completados.</p>
+      )}
+      <div className="space-y-2">
+        {data.movimientos.map((m) => (
+          <div key={m.id} className="rounded-2xl border border-sandline bg-white shadow-[0_1px_2px_rgba(28,43,42,0.05)] p-3.5 flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-brand-tint grid place-items-center text-lg">{m.icono}</div>
+            <div className="flex-1 min-w-0">
+              <div className="text-sm font-semibold truncate">{m.especialidad} · {m.codigo}</div>
+              <div className="text-xs text-inkmuted">
+                {m.completada_at ? new Date(m.completada_at).toLocaleString("es-EC", { dateStyle: "medium", timeStyle: "short" }) : "—"}
+                {m.metodo ? ` · ${m.metodo}` : " · pago pendiente"}
+                {m.comision != null && ` · comisión $${m.comision.toFixed(2)}`}
+              </div>
+            </div>
+            <span className="font-display font-bold text-brand">
+              +${((m.tarifa_final ?? 0) - (m.comision ?? 0)).toFixed(2)}
+            </span>
+          </div>
+        ))}
       </div>
     </div>
   );

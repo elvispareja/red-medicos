@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { randomUUID } from "crypto";
 import { z } from "zod";
 import { one, q } from "@/lib/db";
 import { validateCounterOffer } from "@/lib/matching/pricing";
@@ -28,9 +29,9 @@ export async function POST(
     piso_tarifa: number; techo_tarifa: number; tarifa_recomendada: number;
   }>(
     `SELECT estado, tipo_servicio, specialty_id,
-            piso_tarifa::float AS piso_tarifa,
-            techo_tarifa::float AS techo_tarifa,
-            tarifa_recomendada::float AS tarifa_recomendada
+            piso_tarifa AS piso_tarifa,
+            techo_tarifa AS techo_tarifa,
+            tarifa_recomendada AS tarifa_recomendada
        FROM service_requests WHERE id=$1`,
     [id],
   );
@@ -63,13 +64,13 @@ export async function POST(
   if (err) return NextResponse.json({ error: err }, { status: 422 });
 
   const bid = await one<{ id: string }>(
-    `INSERT INTO bids (request_id, professional_id, monto_propuesto, mensaje, eta_minutos)
-     VALUES ($1,$2,$3,$4,$5)
+    `INSERT INTO bids (id, request_id, professional_id, monto_propuesto, mensaje, eta_minutos)
+     VALUES ($1,$2,$3,$4,$5,$6)
      ON CONFLICT (request_id, professional_id)
-     DO UPDATE SET monto_propuesto=$3, mensaje=$4, eta_minutos=$5,
-                   estado='enviada', created_at=now()
+     DO UPDATE SET monto_propuesto=$4, mensaje=$5, eta_minutos=$6,
+                   estado='enviada', created_at=datetime('now')
      RETURNING id`,
-    [id, d.professional_id, d.monto_propuesto, d.mensaje ?? null, d.eta_minutos ?? null],
+    [randomUUID(), id, d.professional_id, d.monto_propuesto, d.mensaje ?? null, d.eta_minutos ?? null],
   );
   await logEvent(id, "oferta_recibida", "profesional", d.professional_id, {
     monto: d.monto_propuesto,

@@ -1,15 +1,14 @@
-import type { PGlite } from "@electric-sql/pglite";
+import type { DatabaseSync } from "node:sqlite";
+import { randomUUID } from "crypto";
 
 /**
  * Seed idempotente: catálogo de especialidades con tarifario (Quito, USD)
  * + datos de demostración (profesionales aprobados y un paciente) para poder
  * probar el flujo end-to-end sin registrar nada.
  */
-export async function seed(db: PGlite) {
-  const done = await db.query<{ n: number }>(
-    "SELECT count(*)::int AS n FROM specialties",
-  );
-  if (done.rows[0].n > 0) return;
+export function seed(db: DatabaseSync) {
+  const done = db.prepare("SELECT count(*) AS n FROM specialties").get() as { n: number };
+  if (done.n > 0) return;
 
   // ---- Tarifario por especialidad (visita a domicilio, Quito) ----
   const specialties: [string, string, string, string, number, number, number][] =
@@ -23,11 +22,14 @@ export async function seed(db: PGlite) {
       ["cuidado_adulto_mayor", "Cuidado Adulto Mayor", "Cuidados por horas para adultos mayores, acompañamiento", "🧓", 18, 15, 120],
     ];
 
+  const insSpecialty = db.prepare(
+    `INSERT INTO specialties (id, nombre, descripcion, icono, tarifa_base, tarifa_minima, duracion_min, orden)
+     VALUES (?,?,?,?,?,?,?,?)`,
+  );
   for (const [id, nombre, desc, icono, base, minima, dur] of specialties) {
-    await db.query(
-      `INSERT INTO specialties (id, nombre, descripcion, icono, tarifa_base, tarifa_minima, duracion_min, orden)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-      [id, nombre, desc, icono, base, minima, dur, specialties.findIndex((s) => s[0] === id)],
+    insSpecialty.run(
+      id, nombre, desc, icono, base, minima, dur,
+      specialties.findIndex((s) => s[0] === id),
     );
   }
 
@@ -46,47 +48,49 @@ export async function seed(db: PGlite) {
       ["Tec. Luis Guamán", "0991000007", "toma_muestras", "ACESS-LB-11220", -0.185, -78.495, 4.5, 4],
     ];
 
+  const insPro = db.prepare(
+    `INSERT INTO professionals
+       (id, nombre, telefono, specialty_id, documento_identidad, registro_senescyt,
+        estado_verificacion, bio, anios_experiencia, calificacion_promedio,
+        total_calificaciones, total_servicios, disponible, lat, lng, ubicacion_at)
+     VALUES (?,?,?,?,?,?,'aprobado',?,?,?,?,?,1,?,?,datetime('now'))`,
+  );
+  const insCred = db.prepare(
+    `INSERT INTO credential_verifications
+       (id, professional_id, tipo_documento, numero_documento, status_validacion, revisado_por, revisado_at)
+     VALUES (?,?,?,?,'aprobado','seed-admin',datetime('now'))`,
+  );
+
   for (const [nombre, tel, esp, reg, lat, lng, calif, anios] of pros) {
-    const r = await db.query<{ id: string }>(
-      `INSERT INTO professionals
-         (nombre, telefono, specialty_id, documento_identidad, registro_senescyt,
-          estado_verificacion, bio, anios_experiencia, calificacion_promedio,
-          total_calificaciones, total_servicios, disponible, lat, lng, ubicacion_at)
-       VALUES ($1,$2,$3,$4,$5,'aprobado',$6,$7,$8,$9,$10,true,$11,$12,now())
-       RETURNING id`,
-      [
-        nombre, tel, esp, "17" + tel.slice(2), reg,
-        `Profesional de ${esp.replace(/_/g, " ")} con ${anios} años de experiencia en atención domiciliaria.`,
-        anios, calif, 40 + anios * 9, 60 + anios * 12, lat, lng,
-      ],
+    const id = randomUUID();
+    insPro.run(
+      id, nombre, tel, esp, "17" + tel.slice(2), reg,
+      `Profesional de ${esp.replace(/_/g, " ")} con ${anios} años de experiencia en atención domiciliaria.`,
+      anios, calif, 40 + anios * 9, 60 + anios * 12, lat, lng,
     );
     // Credenciales aprobadas en el backoffice (trazabilidad)
     for (const tipo of ["cedula", "titulo_senescyt"] as const) {
-      await db.query(
-        `INSERT INTO credential_verifications
-           (professional_id, tipo_documento, numero_documento, status_validacion, revisado_por, revisado_at)
-         VALUES ($1,$2,$3,'aprobado','seed-admin',now())`,
-        [r.rows[0].id, tipo, reg],
-      );
+      insCred.run(randomUUID(), id, tipo, reg);
     }
   }
 
   // ---- Un profesional pendiente de verificación (para probar el backoffice) ----
-  const pend = await db.query<{ id: string }>(
+  const pendId = randomUUID();
+  db.prepare(
     `INSERT INTO professionals
-       (nombre, telefono, specialty_id, documento_identidad, registro_senescyt, estado_verificacion, anios_experiencia)
-     VALUES ('Dr. Nuevo Postulante','0991000099','medico_general','1799999999','1050-2024-1001','pendiente',1)
-     RETURNING id`,
+       (id, nombre, telefono, specialty_id, documento_identidad, registro_senescyt, estado_verificacion, anios_experiencia)
+     VALUES (?,'Dr. Nuevo Postulante','0991000099','medico_general','1799999999','1050-2024-1001','pendiente',1)`,
+  ).run(pendId);
+  const insCred2 = db.prepare(
+    `INSERT INTO credential_verifications (id, professional_id, tipo_documento, numero_documento)
+     VALUES (?,?,?,?)`,
   );
-  await db.query(
-    `INSERT INTO credential_verifications (professional_id, tipo_documento, numero_documento)
-     VALUES ($1,'titulo_senescyt','1050-2024-1001'), ($1,'cedula','1799999999')`,
-    [pend.rows[0].id],
-  );
+  insCred2.run(randomUUID(), pendId, "titulo_senescyt", "1050-2024-1001");
+  insCred2.run(randomUUID(), pendId, "cedula", "1799999999");
 
   // ---- Paciente demo ----
-  await db.query(
-    `INSERT INTO users (nombre, telefono, direccion_frecuente, lat_frecuente, lng_frecuente)
-     VALUES ('Gabriel Paciente','0990000001','Av. Antonio José de Sucre 305, Quito',-0.1807,-78.4678)`,
-  );
+  db.prepare(
+    `INSERT INTO users (id, nombre, telefono, direccion_frecuente, lat_frecuente, lng_frecuente)
+     VALUES (?,'Gabriel Paciente','0990000001','Av. Antonio José de Sucre 305, Quito',-0.1807,-78.4678)`,
+  ).run(randomUUID());
 }

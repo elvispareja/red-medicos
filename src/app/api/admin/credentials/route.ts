@@ -12,22 +12,26 @@ import { one, q } from "@/lib/db";
 
 /** GET /api/admin/credentials — cola de revisión agrupada por profesional */
 export async function GET() {
-  const rows = await q(
+  const rows = await q<Record<string, unknown> & { credenciales: string }>(
     `SELECT p.id AS professional_id, p.nombre, p.telefono, p.estado_verificacion,
             p.registro_senescyt, p.registro_acess, p.created_at,
             s.nombre AS especialidad, s.icono,
-            json_agg(json_build_object(
-              'id', c.id, 'tipo', c.tipo_documento, 'numero', c.numero_documento,
-              'status', c.status_validacion, 'nota', c.nota_revision,
-              'archivo_url', c.archivo_url
-            ) ORDER BY c.created_at) AS credenciales
+            COALESCE((
+              SELECT json_group_array(json_object(
+                'id', c.id, 'tipo', c.tipo_documento, 'numero', c.numero_documento,
+                'status', c.status_validacion, 'nota', c.nota_revision,
+                'archivo_url', c.archivo_url
+              ))
+              FROM (SELECT * FROM credential_verifications c
+                     WHERE c.professional_id = p.id
+                     ORDER BY c.created_at) c
+            ), '[]') AS credenciales
        FROM professionals p
        JOIN specialties s ON s.id = p.specialty_id
-       LEFT JOIN credential_verifications c ON c.professional_id = p.id
-      GROUP BY p.id, s.nombre, s.icono
       ORDER BY (p.estado_verificacion = 'pendiente') DESC, p.created_at DESC`,
   );
-  return NextResponse.json(rows);
+  const result = rows.map((r) => ({ ...r, credenciales: JSON.parse(r.credenciales) }));
+  return NextResponse.json(result);
 }
 
 const Review = z.object({
@@ -46,7 +50,7 @@ export async function PATCH(req: NextRequest) {
 
   const cred = await one<{ professional_id: string }>(
     `UPDATE credential_verifications
-        SET status_validacion=$2, nota_revision=$3, revisado_por=$4, revisado_at=now()
+        SET status_validacion=$2, nota_revision=$3, revisado_por=$4, revisado_at=datetime('now')
       WHERE id=$1 RETURNING professional_id`,
     [d.credential_id, d.decision, d.nota ?? null, d.revisor],
   );
@@ -54,9 +58,9 @@ export async function PATCH(req: NextRequest) {
 
   // Recalcular el estado global del profesional
   const stats = await one<{ total: number; aprobadas: number; rechazadas: number }>(
-    `SELECT count(*)::int AS total,
-            count(*) FILTER (WHERE status_validacion='aprobado')::int AS aprobadas,
-            count(*) FILTER (WHERE status_validacion='rechazado')::int AS rechazadas
+    `SELECT count(*) AS total,
+            count(*) FILTER (WHERE status_validacion='aprobado') AS aprobadas,
+            count(*) FILTER (WHERE status_validacion='rechazado') AS rechazadas
        FROM credential_verifications WHERE professional_id=$1`,
     [cred.professional_id],
   );

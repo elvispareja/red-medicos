@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { PickMap, RadarMap, TrackMap } from "@/components/maps";
+import { ChatPanel } from "@/components/chat";
+import { clearSession, requireRole } from "@/lib/session";
 
 /* ============================================================================
    App del Paciente — flujo completo del PRD §3:
@@ -40,6 +42,7 @@ type LiveRequest = {
     calificacion: number; total_servicios: number; anios_experiencia: number;
     pos: { lat: number; lng: number; eta_min: number | null } | null;
   } | null;
+  pago: { metodo: string } | null;
   motivo_cierre: string | null;
 };
 type NearbyPro = { lat: number; lng: number; icono: string };
@@ -56,12 +59,13 @@ export default function PacienteApp() {
   const [requestId, setRequestId] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/api/session").then((r) => r.json()).then(setSession);
+    const s = requireRole("paciente");
+    if (s) setSession({ paciente: s.user });
     fetch("/api/specialties").then((r) => r.json()).then(setSpecialties);
   }, []);
 
   if (!session || specialties.length === 0)
-    return <Screen><p className="text-center text-slate-400 py-20">Cargando…</p></Screen>;
+    return <Screen><p className="text-center text-inkmuted/70 py-20">Cargando…</p></Screen>;
 
   return (
     <Screen>
@@ -93,8 +97,8 @@ export default function PacienteApp() {
 function Screen({ children }: { children: React.ReactNode }) {
   return (
     <main className="mx-auto max-w-lg min-h-screen bg-white shadow-sm">
-      <div className="sticky top-0 z-10 bg-emerald-600 text-white px-4 py-3 flex items-center gap-3">
-        <Link href="/" className="text-emerald-100 hover:text-white">←</Link>
+      <div className="sticky top-0 z-10 bg-brand text-white px-4 py-3 flex items-center gap-3">
+        <Link href="/" className="text-brand-tint/90 hover:text-white">←</Link>
         <span className="font-semibold">Red Médicos · Paciente</span>
       </div>
       <div className="p-4 pb-24">{children}</div>
@@ -123,7 +127,7 @@ function HomeView({
     <div className="space-y-5">
       <div>
         <h1 className="text-xl font-bold">Hola, {paciente.nombre.split(" ")[0]} 👋</h1>
-        <p className="text-slate-500 text-sm">¿Qué atención necesitas hoy?</p>
+        <p className="text-inkmuted text-sm">¿Qué atención necesitas hoy?</p>
       </div>
 
       {/* Radar de profesionales cercanos (modo anónimo) */}
@@ -134,7 +138,7 @@ function HomeView({
           pros={nearby?.pros ?? []}
         />
         {nearby && nearby.total > 0 && (
-          <p className="text-xs text-emerald-700 text-center font-medium">
+          <p className="text-xs text-brand text-center font-medium">
             🟢 {nearby.total} profesional{nearby.total > 1 ? "es" : ""} de la salud
             disponible{nearby.total > 1 ? "s" : ""} cerca de ti
           </p>
@@ -145,18 +149,18 @@ function HomeView({
           <button
             key={s.id}
             onClick={() => onPick(s)}
-            className="rounded-2xl border border-slate-200 p-4 text-left hover:border-emerald-500 hover:shadow transition"
+            className="rounded-2xl border border-sandline bg-white shadow-[0_1px_2px_rgba(28,43,42,0.05)] p-4 text-left hover:border-brand hover:shadow transition"
           >
             <div className="text-3xl">{s.icono}</div>
             <div className="font-semibold mt-2 leading-tight">{s.nombre}</div>
-            <div className="text-xs text-slate-500 mt-1 line-clamp-2">{s.descripcion}</div>
-            <div className="text-emerald-700 text-sm font-semibold mt-2">
+            <div className="text-xs text-inkmuted mt-1 line-clamp-2">{s.descripcion}</div>
+            <div className="text-brand text-sm font-semibold mt-2">
               desde ${s.banda_programado.piso.toFixed(2)}
             </div>
           </button>
         ))}
       </div>
-      <p className="text-xs text-slate-400 text-center">
+      <p className="text-xs text-inkmuted/70 text-center">
         Todos los profesionales tienen credenciales verificadas (SENESCYT/ACESS)
       </p>
     </div>
@@ -264,10 +268,10 @@ function Wizard({
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-2">
-        <button onClick={step === 0 ? onBack : () => setStep(step - 1)} className="text-slate-400">←</button>
+        <button onClick={step === 0 ? onBack : () => setStep(step - 1)} className="text-inkmuted/70">←</button>
         <div className="flex-1 flex gap-1">
           {steps.map((_, i) => (
-            <div key={i} className={`h-1.5 flex-1 rounded ${i <= step ? "bg-emerald-500" : "bg-slate-200"}`} />
+            <div key={i} className={`h-1.5 flex-1 rounded ${i <= step ? "bg-brand-tint0" : "bg-slate-200"}`} />
           ))}
         </div>
       </div>
@@ -280,7 +284,7 @@ function Wizard({
               <button
                 key={s.id}
                 onClick={() => setSpecialtyId(s.id)}
-                className={`rounded-xl border p-3 text-left ${specialtyId === s.id ? "border-emerald-600 bg-emerald-50" : "border-slate-200"}`}
+                className={`rounded-xl border p-3 text-left ${specialtyId === s.id ? "border-brand bg-brand-tint" : "border-sandline"}`}
               >
                 <span className="text-xl">{s.icono}</span>
                 <div className="text-sm font-medium">{s.nombre}</div>
@@ -288,22 +292,22 @@ function Wizard({
             ))}
           </div>
           <div className="space-y-2">
-            <p className="text-sm font-medium text-slate-600">¿Cuándo lo necesitas?</p>
+            <p className="text-sm font-medium text-[#4a5a56]">¿Cuándo lo necesitas?</p>
             <div className="grid grid-cols-2 gap-2">
               <button
                 disabled={!spec.permite_urgencia}
                 onClick={() => setTipo("urgente")}
-                className={`rounded-xl border p-3 text-left ${tipo === "urgente" ? "border-emerald-600 bg-emerald-50" : "border-slate-200"} disabled:opacity-40`}
+                className={`rounded-xl border p-3 text-left ${tipo === "urgente" ? "border-brand bg-brand-tint" : "border-sandline"} disabled:opacity-40`}
               >
                 <div className="font-semibold text-sm">⚡ Ahora</div>
-                <div className="text-xs text-slate-500">En 1–2 horas. Asignación automática.</div>
+                <div className="text-xs text-inkmuted">En 1–2 horas. Asignación automática.</div>
               </button>
               <button
                 onClick={() => setTipo("programado")}
-                className={`rounded-xl border p-3 text-left ${tipo === "programado" ? "border-emerald-600 bg-emerald-50" : "border-slate-200"}`}
+                className={`rounded-xl border p-3 text-left ${tipo === "programado" ? "border-brand bg-brand-tint" : "border-sandline"}`}
               >
                 <div className="font-semibold text-sm">📅 Programar</div>
-                <div className="text-xs text-slate-500">Eliges entre las ofertas recibidas.</div>
+                <div className="text-xs text-inkmuted">Eliges entre las ofertas recibidas.</div>
               </button>
             </div>
             {tipo === "programado" && (
@@ -311,7 +315,7 @@ function Wizard({
                 type="datetime-local"
                 value={fecha}
                 onChange={(e) => setFecha(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 p-3 text-sm"
+                className="w-full rounded-xl border border-sandline p-3 text-sm"
               />
             )}
           </div>
@@ -326,7 +330,7 @@ function Wizard({
         <div className="space-y-4">
           {/* Elige el punto de encuentro (patrón DiDi: pin fijo, mapa móvil) */}
           <div className="space-y-1.5">
-            <p className="text-sm font-medium text-slate-600">
+            <p className="text-sm font-medium text-[#4a5a56]">
               Mueve el mapa hasta ubicar el pin en tu domicilio
             </p>
             <PickMap
@@ -337,39 +341,39 @@ function Wizard({
             <button
               onClick={usarMiUbicacion}
               disabled={geoBusy}
-              className="w-full rounded-xl border border-slate-300 py-2.5 text-sm font-medium disabled:opacity-40"
+              className="w-full rounded-xl border border-sandline py-2.5 text-sm font-medium disabled:opacity-40"
             >
               {geoBusy ? "Obteniendo ubicación…" : "🎯 Usar mi ubicación actual"}
             </button>
           </div>
           <label className="block text-sm">
-            <span className="text-slate-600 font-medium">Dirección del domicilio</span>
+            <span className="text-[#4a5a56] font-medium">Dirección del domicilio</span>
             <input
               value={direccion}
               onChange={(e) => {
                 dirManual.current = true;
                 setDireccion(e.target.value);
               }}
-              className="mt-1 w-full rounded-xl border border-slate-300 p-3"
+              className="mt-1 w-full rounded-xl border border-sandline p-3"
               placeholder="Av. Antonio José de Sucre 305, Quito"
             />
           </label>
           <label className="block text-sm">
-            <span className="text-slate-600 font-medium">Referencia (opcional)</span>
+            <span className="text-[#4a5a56] font-medium">Referencia (opcional)</span>
             <input
               value={referencia}
               onChange={(e) => setReferencia(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-300 p-3"
+              className="mt-1 w-full rounded-xl border border-sandline p-3"
               placeholder="Edificio blanco, portón negro"
             />
           </label>
-          <label className="flex items-center justify-between rounded-xl border border-slate-200 p-3">
+          <label className="flex items-center justify-between rounded-xl border border-sandline p-3">
             <span className="text-sm font-medium">La atención es para otra persona</span>
             <input
               type="checkbox"
               checked={paraTerceros}
               onChange={(e) => setParaTerceros(e.target.checked)}
-              className="h-5 w-5 accent-emerald-600"
+              className="h-5 w-5 accent-brand"
             />
           </label>
           {paraTerceros && (
@@ -377,14 +381,14 @@ function Wizard({
               <input
                 value={pacienteNombre}
                 onChange={(e) => setPacienteNombre(e.target.value)}
-                className="rounded-xl border border-slate-300 p-3 text-sm"
+                className="rounded-xl border border-sandline p-3 text-sm"
                 placeholder="Nombre del paciente"
               />
               <input
                 value={pacienteEdad}
                 onChange={(e) => setPacienteEdad(e.target.value)}
                 type="number"
-                className="rounded-xl border border-slate-300 p-3 text-sm"
+                className="rounded-xl border border-sandline p-3 text-sm"
                 placeholder="Edad"
               />
             </div>
@@ -396,30 +400,30 @@ function Wizard({
       {step === 2 && (
         <div className="space-y-4">
           <label className="block text-sm">
-            <span className="text-slate-600 font-medium">Motivo de la consulta</span>
+            <span className="text-[#4a5a56] font-medium">Motivo de la consulta</span>
             <textarea
               value={motivo}
               onChange={(e) => setMotivo(e.target.value)}
               rows={3}
-              className="mt-1 w-full rounded-xl border border-slate-300 p-3"
+              className="mt-1 w-full rounded-xl border border-sandline p-3"
               placeholder="Ej: fiebre alta desde ayer, necesito revisión y receta"
             />
           </label>
           <div>
-            <p className="text-sm font-medium text-slate-600 mb-2">Requisitos (opcional)</p>
+            <p className="text-sm font-medium text-[#4a5a56] mb-2">Requisitos (opcional)</p>
             <div className="flex flex-wrap gap-2">
               {REQUISITOS.map((r) => (
                 <button
                   key={r}
                   onClick={() => toggleReq(r)}
-                  className={`rounded-full px-3 py-1.5 text-xs border ${requisitos.includes(r) ? "bg-emerald-600 text-white border-emerald-600" : "border-slate-300 text-slate-600"}`}
+                  className={`rounded-full px-3 py-1.5 text-xs border ${requisitos.includes(r) ? "bg-brand text-white border-brand" : "border-sandline text-[#4a5a56]"}`}
                 >
                   {r}
                 </button>
               ))}
             </div>
           </div>
-          <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-800">
+          <div className="rounded-xl bg-brand-tint border border-[#cfe2de] p-3 text-xs text-brand-dark">
             🔒 Tu información de salud es <b>dato sensible</b> protegido por la LOPDP.
             Sólo la verá el profesional que atienda tu solicitud.
           </div>
@@ -429,36 +433,36 @@ function Wizard({
 
       {step === 3 && (
         <div className="space-y-4">
-          <div className="rounded-2xl border border-slate-200 p-4 space-y-3">
+          <div className="rounded-2xl border border-sandline bg-white shadow-[0_1px_2px_rgba(28,43,42,0.05)] p-4 space-y-3">
             <div className="flex justify-between text-sm">
-              <span className="text-slate-500">Tarifa recomendada</span>
+              <span className="text-inkmuted">Tarifa recomendada</span>
               <span className="font-semibold">${band.recomendada.toFixed(2)}</span>
             </div>
             <div className="flex items-center justify-center gap-4">
               <button
                 onClick={() => setOferta(Math.max(band.piso, +(ofertaActual - 1).toFixed(2)))}
-                className="h-10 w-10 rounded-full border border-slate-300 text-lg"
+                className="h-10 w-10 rounded-full border border-sandline text-lg"
               >−</button>
-              <div className="text-3xl font-bold tabular-nums">
+              <div className="font-display text-4xl font-bold tabular-nums">
                 ${ofertaActual.toFixed(2)}
               </div>
               <button
                 onClick={() => setOferta(Math.min(band.techo, +(ofertaActual + 1).toFixed(2)))}
-                className="h-10 w-10 rounded-full border border-slate-300 text-lg"
+                className="h-10 w-10 rounded-full border border-sandline text-lg"
               >+</button>
             </div>
-            <p className="text-xs text-center text-slate-500">
+            <p className="text-xs text-center text-inkmuted">
               Banda protegida: ${band.piso.toFixed(2)} – ${band.techo.toFixed(2)}.
               El mínimo (85%) protege la calidad del servicio.
             </p>
           </div>
 
-          <label className="flex gap-3 rounded-xl border border-slate-200 p-3 text-xs text-slate-600">
+          <label className="flex gap-3 rounded-xl border border-sandline p-3 text-xs text-[#4a5a56]">
             <input
               type="checkbox"
               checked={consent}
               onChange={(e) => setConsent(e.target.checked)}
-              className="h-5 w-5 shrink-0 accent-emerald-600"
+              className="h-5 w-5 shrink-0 accent-brand"
             />
             <span>
               Autorizo el tratamiento de mis datos personales y de salud para
@@ -468,7 +472,7 @@ function Wizard({
           </label>
 
           {error && (
-            <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-sm text-rose-700">
+            <div className="rounded-xl bg-coral-tint border border-[#f5c9bf] p-3 text-sm text-[#b33c2b]">
               {error}
             </div>
           )}
@@ -476,7 +480,7 @@ function Wizard({
           <button
             disabled={!consent || sending}
             onClick={publicar}
-            className="w-full rounded-2xl bg-emerald-600 text-white py-4 font-semibold text-lg disabled:opacity-40"
+            className="w-full rounded-2xl bg-brand text-white py-4 font-semibold text-lg disabled:opacity-40"
           >
             {sending ? "Publicando…" : tipo === "urgente" ? "Buscar profesional ahora" : "Publicar solicitud"}
           </button>
@@ -491,10 +495,72 @@ function NextBtn({ disabled, onClick }: { disabled?: boolean; onClick: () => voi
     <button
       disabled={disabled}
       onClick={onClick}
-      className="w-full rounded-2xl bg-slate-900 text-white py-3.5 font-semibold disabled:opacity-30"
+      className="w-full rounded-2xl bg-ink text-white py-3.5 font-semibold disabled:opacity-30"
     >
       Continuar
     </button>
+  );
+}
+
+/* --------------------------------------------------------------- Pago -- */
+function PayCard({
+  requestId, total, onPaid,
+}: {
+  requestId: string; total: number; onPaid: () => void;
+}) {
+  const [metodo, setMetodo] = useState<"tarjeta" | "efectivo">("tarjeta");
+  const [busy, setBusy] = useState(false);
+
+  async function pagar() {
+    setBusy(true);
+    await fetch(`/api/requests/${requestId}/payment`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ metodo }),
+    });
+    setBusy(false);
+    onPaid();
+  }
+
+  return (
+    <div className="rounded-2xl border border-sandline bg-white shadow-[0_1px_2px_rgba(28,43,42,0.05)] p-5 space-y-4">
+      <div className="flex items-baseline justify-between">
+        <span className="font-semibold">Total a pagar</span>
+        <span className="font-display text-3xl font-bold tabular-nums">${total.toFixed(2)}</span>
+      </div>
+      <div className="space-y-2">
+        <button
+          onClick={() => setMetodo("tarjeta")}
+          className={`w-full flex items-center gap-3 rounded-xl border p-3 text-left ${metodo === "tarjeta" ? "border-brand bg-brand-tint/40" : "border-sandline"}`}
+        >
+          <span className="w-10 h-7 rounded-md bg-ink text-white grid place-items-center text-[9px] font-bold">VISA</span>
+          <span className="flex-1">
+            <span className="block text-sm font-semibold">Tarjeta ···· 4471</span>
+            <span className="text-xs text-inkmuted">Payphone · pago protegido (demo)</span>
+          </span>
+          <span className={`w-5 h-5 rounded-full border-[6px] ${metodo === "tarjeta" ? "border-brand" : "border-sandline bg-white border-[1.5px]"}`} />
+        </button>
+        <button
+          onClick={() => setMetodo("efectivo")}
+          className={`w-full flex items-center gap-3 rounded-xl border p-3 text-left ${metodo === "efectivo" ? "border-brand bg-brand-tint/40" : "border-sandline"}`}
+        >
+          <span className="w-10 h-7 rounded-md bg-brand-tint grid place-items-center text-sm">💵</span>
+          <span className="flex-1">
+            <span className="block text-sm font-semibold">Efectivo al profesional</span>
+            <span className="text-xs text-inkmuted">Registramos el cobro para tu recibo</span>
+          </span>
+          <span className={`w-5 h-5 rounded-full border-[6px] ${metodo === "efectivo" ? "border-brand" : "border-sandline bg-white border-[1.5px]"}`} />
+        </button>
+      </div>
+      <button
+        onClick={pagar}
+        disabled={busy}
+        className="w-full rounded-2xl bg-brand text-white py-3.5 font-semibold disabled:opacity-40"
+      >
+        {busy ? "Procesando…" : metodo === "tarjeta" ? `Pagar $${total.toFixed(2)}` : "Registrar pago en efectivo"}
+      </button>
+      <p className="text-center text-[11px] text-inkmuted">🔒 Recibo con desglose disponible al finalizar</p>
+    </div>
   );
 }
 
@@ -523,7 +589,7 @@ function LiveView({ requestId, onExit }: { requestId: string; onExit: () => void
     if (terminal && timer.current) clearInterval(timer.current);
   }, [terminal]);
 
-  if (!r) return <p className="text-center text-slate-400 py-20">Cargando…</p>;
+  if (!r) return <p className="text-center text-inkmuted/70 py-20">Cargando…</p>;
 
   async function cancelar() {
     await fetch(`/api/requests/${requestId}`, {
@@ -553,13 +619,13 @@ function LiveView({ requestId, onExit }: { requestId: string; onExit: () => void
 
   const badge: Record<string, [string, string]> = {
     publicada: ["Buscando", "bg-amber-100 text-amber-800"],
-    asignada: ["Asignada", "bg-emerald-100 text-emerald-800"],
-    en_camino: ["En camino", "bg-blue-100 text-blue-800"],
-    en_atencion: ["En atención", "bg-indigo-100 text-indigo-800"],
-    completada: ["Completada", "bg-emerald-100 text-emerald-800"],
-    calificada: ["Finalizada", "bg-slate-100 text-slate-600"],
-    cancelada: ["Cancelada", "bg-rose-100 text-rose-700"],
-    expirada: ["Sin cobertura", "bg-slate-200 text-slate-600"],
+    asignada: ["Asignada", "bg-brand-tint text-brand-dark"],
+    en_camino: ["En camino", "bg-brand-tint text-brand-dark"],
+    en_atencion: ["En atención", "bg-brand-tint text-brand-dark"],
+    completada: ["Completada", "bg-brand-tint text-brand-dark"],
+    calificada: ["Finalizada", "bg-sandline/60 text-inkmuted"],
+    cancelada: ["Cancelada", "bg-rose-100 text-[#b33c2b]"],
+    expirada: ["Sin cobertura", "bg-sandline text-inkmuted"],
   };
   const [label, cls] = badge[r.estado] ?? [r.estado, "bg-slate-100"];
 
@@ -567,7 +633,7 @@ function LiveView({ requestId, onExit }: { requestId: string; onExit: () => void
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <div className="text-xs text-slate-400">{r.codigo}</div>
+          <div className="text-xs text-inkmuted/70">{r.codigo}</div>
           <h2 className="font-bold text-lg">{r.icono} {r.especialidad}</h2>
         </div>
         <span className={`rounded-full px-3 py-1 text-xs font-semibold ${cls}`}>{label}</span>
@@ -575,7 +641,7 @@ function LiveView({ requestId, onExit }: { requestId: string; onExit: () => void
 
       {r.estado === "publicada" && (
         <>
-          <div className="rounded-2xl border border-slate-200 p-5 text-center space-y-3">
+          <div className="rounded-2xl border border-sandline bg-white shadow-[0_1px_2px_rgba(28,43,42,0.05)] p-5 text-center space-y-3">
             <div className="animate-pulse text-4xl">📡</div>
             <p className="font-semibold">
               {r.tipo_servicio === "urgente"
@@ -583,41 +649,41 @@ function LiveView({ requestId, onExit }: { requestId: string; onExit: () => void
                 : "Tu solicitud está publicada. Esperando ofertas…"}
             </p>
             {r.social.notificados > 0 && (
-              <p className="text-sm text-emerald-700">
+              <p className="text-sm text-brand">
                 {r.social.vieron > 0
                   ? `${r.social.vieron} profesional${r.social.vieron > 1 ? "es están" : " está"} revisando tu solicitud`
                   : `${r.social.notificados} profesional${r.social.notificados > 1 ? "es" : ""} notificado${r.social.notificados > 1 ? "s" : ""} cerca de ti`}
               </p>
             )}
-            <p className="text-xs text-slate-400">Esto puede demorar unos minutos.</p>
+            <p className="text-xs text-inkmuted/70">Esto puede demorar unos minutos.</p>
           </div>
 
           {r.tipo_servicio === "programado" && r.bids.length > 0 && (
             <div className="space-y-2">
-              <h3 className="font-semibold text-sm text-slate-600">
+              <h3 className="font-semibold text-sm text-[#4a5a56]">
                 Ofertas recibidas ({r.bids.length})
               </h3>
               {r.bids.map((b) => (
-                <div key={b.id} className="rounded-2xl border border-slate-200 p-4 space-y-2">
+                <div key={b.id} className="rounded-2xl border border-sandline bg-white shadow-[0_1px_2px_rgba(28,43,42,0.05)] p-4 space-y-2">
                   <div className="flex items-center justify-between">
                     <div>
                       <div className="font-semibold">{b.nombre}</div>
-                      <div className="text-xs text-slate-500">
+                      <div className="text-xs text-inkmuted">
                         ⭐ {Number(b.calificacion).toFixed(1)} · {b.total_servicios} servicios ·{" "}
                         {b.anios_experiencia} años exp.
                       </div>
                       {b.registro_senescyt && (
-                        <div className="text-xs text-emerald-700">
+                        <div className="text-xs text-brand">
                           ✓ SENESCYT {b.registro_senescyt}
                         </div>
                       )}
                     </div>
                     <div className="text-xl font-bold">${b.monto_propuesto.toFixed(2)}</div>
                   </div>
-                  {b.mensaje && <p className="text-sm text-slate-600">“{b.mensaje}”</p>}
+                  {b.mensaje && <p className="text-sm text-[#4a5a56]">“{b.mensaje}”</p>}
                   <button
                     onClick={() => aceptarOferta(b.id)}
-                    className="w-full rounded-xl bg-emerald-600 text-white py-2.5 text-sm font-semibold"
+                    className="w-full rounded-xl bg-brand text-white py-2.5 text-sm font-semibold"
                   >
                     Elegir a este profesional
                   </button>
@@ -626,7 +692,7 @@ function LiveView({ requestId, onExit }: { requestId: string; onExit: () => void
             </div>
           )}
 
-          <button onClick={cancelar} className="w-full rounded-xl border border-rose-300 text-rose-600 py-3 text-sm font-medium">
+          <button onClick={cancelar} className="w-full rounded-xl border border-[#f0b7ab] text-[#b33c2b] py-3 text-sm font-medium">
             Cancelar solicitud
           </button>
         </>
@@ -640,7 +706,7 @@ function LiveView({ requestId, onExit }: { requestId: string; onExit: () => void
             pro={r.profesional.pos ? { lat: r.profesional.pos.lat, lng: r.profesional.pos.lng } : null}
           />
           {r.estado === "en_camino" && r.profesional.pos?.eta_min != null && (
-            <p className="text-center text-sm font-semibold text-blue-800">
+            <p className="text-center text-sm font-semibold text-brand-dark">
               🚗 Llega en ~{r.profesional.pos.eta_min} min
             </p>
           )}
@@ -649,15 +715,15 @@ function LiveView({ requestId, onExit }: { requestId: string; onExit: () => void
 
       {["asignada", "en_camino", "en_atencion", "completada", "calificada"].includes(r.estado) &&
         r.profesional && (
-          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 space-y-1">
-            <div className="text-xs text-emerald-700 font-medium">Tu profesional</div>
+          <div className="rounded-2xl border border-[#cfe2de] bg-brand-tint p-4 space-y-1">
+            <div className="text-xs text-brand font-medium">Tu profesional</div>
             <div className="font-bold text-lg">{r.profesional.nombre}</div>
-            <div className="text-sm text-slate-600">
+            <div className="text-sm text-[#4a5a56]">
               ⭐ {Number(r.profesional.calificacion).toFixed(1)} ·{" "}
               {r.profesional.total_servicios} servicios ·{" "}
               {r.profesional.anios_experiencia} años de experiencia
             </div>
-            <div className="text-xs text-emerald-700">
+            <div className="text-xs text-brand">
               ✓ Registro SENESCYT verificado: {r.profesional.registro_senescyt}
             </div>
             {r.tarifa_final != null && (
@@ -668,22 +734,38 @@ function LiveView({ requestId, onExit }: { requestId: string; onExit: () => void
           </div>
         )}
 
+      {["asignada", "en_camino", "en_atencion"].includes(r.estado) && r.profesional && (
+        <ChatPanel
+          requestId={requestId}
+          autorTipo="paciente"
+          titulo={r.profesional.nombre}
+        />
+      )}
+
       {r.estado === "asignada" && (
-        <p className="text-center text-sm text-slate-500">El profesional confirmará su salida en breve.</p>
+        <p className="text-center text-sm text-inkmuted">El profesional confirmará su salida en breve.</p>
       )}
       {r.estado === "en_camino" && (
-        <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4 text-center text-sm text-blue-800">
+        <div className="rounded-2xl border border-[#cfe2de] bg-brand-tint p-4 text-center text-sm text-brand-dark">
           🚗 El profesional va en camino a tu domicilio.
         </div>
       )}
       {r.estado === "en_atencion" && (
-        <div className="rounded-2xl border border-indigo-200 bg-indigo-50 p-4 text-center text-sm text-indigo-800">
+        <div className="rounded-2xl border border-indigo-200 bg-brand-tint p-4 text-center text-sm text-brand-dark">
           🩺 Atención en curso.
         </div>
       )}
 
-      {r.estado === "completada" && !rated && (
-        <div className="rounded-2xl border border-slate-200 p-5 text-center space-y-3">
+      {r.estado === "completada" && !r.pago && (
+        <PayCard
+          requestId={requestId}
+          total={Number(r.tarifa_final ?? r.tarifa_ofertada)}
+          onPaid={load}
+        />
+      )}
+
+      {r.estado === "completada" && r.pago && !rated && (
+        <div className="rounded-2xl border border-sandline bg-white shadow-[0_1px_2px_rgba(28,43,42,0.05)] p-5 text-center space-y-3">
           <p className="font-semibold">¿Cómo fue tu atención?</p>
           <div className="flex justify-center gap-2 text-3xl">
             {[1, 2, 3, 4, 5].map((n) => (
@@ -692,7 +774,7 @@ function LiveView({ requestId, onExit }: { requestId: string; onExit: () => void
               </button>
             ))}
           </div>
-          <p className="text-xs text-slate-400">Toca una estrella (1 a 5, de izquierda a derecha)</p>
+          <p className="text-xs text-inkmuted/70">Toca una estrella (1 a 5, de izquierda a derecha)</p>
         </div>
       )}
 
@@ -704,13 +786,13 @@ function LiveView({ requestId, onExit }: { requestId: string; onExit: () => void
       )}
 
       {(terminal || rated) && (
-        <button onClick={onExit} className="w-full rounded-xl bg-slate-900 text-white py-3 font-semibold">
+        <button onClick={onExit} className="w-full rounded-xl bg-ink text-white py-3 font-semibold">
           Volver al inicio
         </button>
       )}
 
       {(r.estado === "cancelada" || r.estado === "expirada") && r.motivo_cierre && (
-        <p className="text-center text-sm text-slate-500">{r.motivo_cierre}</p>
+        <p className="text-center text-sm text-inkmuted">{r.motivo_cierre}</p>
       )}
     </div>
   );

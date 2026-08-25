@@ -37,11 +37,30 @@
 - Máquina de estados con transiciones validadas + bitácora de auditoría (`request_events`) para trazabilidad LOPDP
 - Comisión de plataforma 18% registrada al finalizar
 
-### 5. Base de datos (PostgreSQL embebido — PGlite)
-11 tablas: `specialties, users, professionals, credential_verifications, service_requests, bids, broadcast_targets, ratings, request_events, otp_codes`. SQL 100% Postgres → migrar a Neon/Supabase = cambiar solo la conexión.
+### 5. Base de datos (SQLite embebido — node:sqlite)
+11 tablas + `messages` y `payments`: `specialties, users, professionals, credential_verifications, service_requests, bids, broadcast_targets, ratings, request_events, otp_codes, messages, payments`. Fase MVP: SQLite vía `node:sqlite` (sin dependencias nuevas); la migración a Laravel + Postgres queda para más adelante, ver `docs/plan-backend-laravel/`.
 
-### 6. API REST (11 endpoints)
-`/api/specialties · /api/requests (POST/GET) · /api/requests/:id (GET/PATCH) · /api/requests/:id/bids (POST/PATCH) · /api/requests/:id/rating · /api/pro/feed · /api/pro/actions · /api/pros/nearby · /api/admin/credentials (GET/PATCH) · /api/session`
+### 5. Login OTP (los 3 roles)
+- `/login` con selector de rol: teléfono → código de 6 dígitos (tabla `otp_codes`, expira 5 min, un solo uso) → sesión en localStorage
+- Paciente nuevo: pide nombre y crea la cuenta; profesional: debe existir (alta por el equipo); admin: cualquier OTP válido (MVP)
+- Sin SMS aún: el código se muestra en pantalla (`codigo_demo`); con Laravel pasa a Twilio + JWT
+- Guards por rol en /paciente, /pro y /admin (redirigen a /login)
+
+### 6. API REST (18 endpoints)
+`/api/specialties · /api/requests (POST/GET) · /api/requests/:id (GET/PATCH) · /api/requests/:id/bids (POST/PATCH) · /api/requests/:id/rating · /api/requests/:id/messages (GET/POST) · /api/requests/:id/payment (POST) · /api/pro/feed · /api/pro/actions · /api/pro/earnings · /api/pros/nearby · /api/admin/credentials (GET/PATCH) · /api/admin/stats · /api/admin/requests (GET/PATCH) · /api/admin/professionals (GET/PATCH) · /api/admin/finance · /api/session`
+
+### 7. Chat + Pagos (demo)
+- **Chat en servicio** (`messages`): paciente ↔ profesional, solo mientras la solicitud está activa (asignada/en_camino/en_atencion); polling 3 s; se cierra al finalizar (LOPDP)
+- **Pago al finalizar** (`payments`): tarjeta (simula Payphone) o efectivo; comisión 18% liquidada como `neto_profesional`; el paciente paga antes de calificar
+- **Ganancias del profesional**: pestaña "Ganancias" con neto, bruto, comisión y movimientos
+
+### 8. Backoffice completo (5 secciones)
+- **Dashboard**: KPIs en vivo (activas, GMV, comisión, pros en línea, rating), demanda por especialidad, actividad reciente (auto-refresh 10 s)
+- **Operaciones**: todas las solicitudes con filtros por estado, datos de contacto y cancelación por soporte (queda en el historial de eventos)
+- **Profesionales**: métricas por profesional (rating, servicios, neto, comisión) + suspender/reactivar (reactivar re-valida credenciales)
+- **Credenciales**: cola de revisión SENESCYT/ACESS (igual que antes)
+- **Finanzas**: GMV, comisión 18%, tarjeta vs efectivo, liquidaciones por profesional (transferir neto / cobrar comisión de efectivos) y últimos pagos
+- Pendiente para producción: auth de admin (sesión + rol)
 
 ---
 
