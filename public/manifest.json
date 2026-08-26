@@ -2,14 +2,24 @@
   "name": "Red Médicos",
   "short_name": "Red Médicos",
   "description": "Atención médica a domicilio en Ecuador",
+  "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#f6f4ef",
+  "orientation": "portrait",
+  "background_color": "#faf7f2",
   "theme_color": "#0f5f5c",
   "lang": "es-EC",
+  "dir": "ltr",
+  "categories": ["medical", "health", "lifestyle"],
   "icons": [
-    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
-    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Pedir atención", "short_name": "Paciente", "url": "/paciente" },
+    { "name": "Bandeja profesional", "short_name": "Profesional", "url": "/pro" }
   ]
 }
