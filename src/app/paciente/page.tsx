@@ -257,9 +257,21 @@ function Wizard({
           consentimiento_lopdp: consent,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) { setError(data.error ?? "Error al publicar"); return; }
+      // Un 500 puede venir con cuerpo vacío: sin esto, res.json() lanza y el
+      // wizard se queda colgado sin explicar nada al paciente.
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        if (res.status === 401 && data?.code === "sesion_invalida") {
+          clearSession();
+          window.location.assign("/login?rol=paciente");
+          return;
+        }
+        setError(data?.error ?? "No pudimos publicar tu solicitud. Inténtalo de nuevo.");
+        return;
+      }
       onPublished(data.id);
+    } catch {
+      setError("No pudimos conectar con el servidor. Revisa tu conexión.");
     } finally {
       setSending(false);
     }
