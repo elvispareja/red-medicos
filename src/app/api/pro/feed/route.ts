@@ -26,6 +26,7 @@ export async function GET(req: NextRequest) {
   if (pro.estado_verificacion !== "aprobado")
     return NextResponse.json({
       verificado: false,
+      disponible: !!pro.disponible,
       urgentes: [], programadas: [], activa: null,
     });
 
@@ -112,6 +113,8 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     verificado: true,
+    // estado real de la bandera que usa broadcastWave para convocar
+    disponible: !!pro.disponible,
     // posición del profesional para centrar su mapa de solicitudes cercanas
     pos: pro.lat != null && pro.lng != null ? { lat: pro.lat, lng: pro.lng } : null,
     urgentes,

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { RadarMap, TrackMap } from "@/components/maps";
 import { ChatPanel } from "@/components/chat";
-import { clearSession, requireRole } from "@/lib/session";
+import { clearSession, requireRole, saveSession } from "@/lib/session";
 
 /* ============================================================================
    App del Profesional:
@@ -39,6 +39,7 @@ type ActiveService = {
 };
 type Feed = {
   verificado: boolean;
+  disponible: boolean;
   pos: { lat: number; lng: number } | null;
   urgentes: UrgentCard[]; programadas: ScheduledCard[];
   activa: ActiveService | null;
@@ -77,6 +78,108 @@ export default function ProApp() {
   );
 }
 
+/* ------------------------------------------------- Cambio de perfil demo -- */
+
+/**
+ * Sin login real, la demo entra siempre con el mismo profesional. Para poder
+ * atender una solicitud hay que estar en la piel de alguien de ESA especialidad
+ * (el broadcast sólo convoca a la especialidad pedida), así que aquí se puede
+ * saltar entre los perfiles del seed.
+ */
+function SwitchPerfil({ actual }: { actual: string }) {
+  const [pros, setPros] = useState<ProProfile[]>([]);
+  const [abierto, setAbierto] = useState(false);
+  const [reubicando, setReubicando] = useState<string | null>(null);
+
+  /* El seed pone a todos en el centro de Quito: si pruebas desde otro sitio,
+     tu GPS queda fuera de las olas y nadie recibe la solicitud. */
+  function traerAMiZona() {
+    if (!navigator.geolocation) {
+      setReubicando("Este navegador no da ubicación");
+      return;
+    }
+    setReubicando("Obteniendo tu ubicación…");
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        setReubicando("Reubicando…");
+        const res = await fetch("/api/pro/demo-relocate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+        }).catch(() => null);
+        if (res?.ok) {
+          const d = await res.json();
+          setReubicando(`✅ ${d.reubicados} profesionales ahora están cerca de ti`);
+        } else {
+          setReubicando("No se pudo reubicar");
+        }
+      },
+      () => setReubicando("Permiso de ubicación denegado"),
+      { enableHighAccuracy: true },
+    );
+  }
+
+  useEffect(() => {
+    fetch("/api/session")
+      .then((r) => r.json())
+      .then((d) => setPros(d.profesionales ?? []))
+      .catch(() => {});
+  }, []);
+
+  if (pros.length === 0) return null;
+
+  function entrarComo(p: ProProfile) {
+    saveSession({ rol: "profesional", user: p });
+    window.location.reload();
+  }
+
+  return (
+    <div className="rounded-xl border border-sandline bg-sand/60 p-3">
+      <button
+        onClick={() => setAbierto((v) => !v)}
+        className="flex w-full items-center justify-between text-xs font-semibold text-inkmuted"
+      >
+        <span>🎭 Modo demo · cambiar de profesional</span>
+        <span>{abierto ? "▲" : "▼"}</span>
+      </button>
+      {abierto && (
+        <button
+          onClick={traerAMiZona}
+          className="mt-2 w-full rounded-lg border border-brand/30 bg-white px-2 py-2 text-xs font-semibold text-brand"
+        >
+          {reubicando ?? "📍 Traer los profesionales demo a mi ubicación"}
+        </button>
+      )}
+      {abierto && (
+        <div className="mt-2 space-y-1">
+          {pros.map((p) => {
+            const esActual = p.id === actual;
+            const noApto = p.estado_verificacion !== "aprobado";
+            return (
+              <button
+                key={p.id}
+                disabled={esActual}
+                onClick={() => entrarComo(p)}
+                className={`flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm ${
+                  esActual ? "bg-brand-tint font-semibold" : "hover:bg-white"
+                }`}
+              >
+                <span>{p.icono}</span>
+                <span className="min-w-0 flex-1 truncate">
+                  {p.nombre}
+                  <span className="text-inkmuted"> · {p.especialidad}</span>
+                </span>
+                {noApto && <span className="text-[10px] text-coral">sin verificar</span>}
+                {esActual && <span className="text-[10px] text-brand">activo</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------ Dashboard -- */
 
 function ProDashboard({ proId, profile }: { proId: string; profile: ProProfile }) {
@@ -96,6 +199,20 @@ function ProDashboard({ proId, profile }: { proId: string; profile: ProProfile }
     timer.current = setInterval(load, 4000);
     return () => { if (timer.current) clearInterval(timer.current); };
   }, [load]);
+
+  /* Ponerse en línea / fuera de línea: broadcastWave sólo convoca a los
+     profesionales con disponible=1. */
+  async function toggleDisponible() {
+    const nuevo = !feed?.disponible;
+    setFeed((f) => (f ? { ...f, disponible: nuevo } : f));   // respuesta inmediata
+    const res = await fetch("/api/pro/availability", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ professional_id: proId, disponible: nuevo }),
+    }).catch(() => null);
+    if (!res || !res.ok) setError("No pudimos cambiar tu disponibilidad.");
+    load();
+  }
 
   /* Rastro de ubicación: mientras el profesional está en la app, reporta
      su posición cada 20s para que quede en el histórico (ver en Backoffice). */
@@ -155,11 +272,33 @@ function ProDashboard({ proId, profile }: { proId: string; profile: ProProfile }
     <div className="space-y-6">
       <div className="flex items-center gap-3">
         <span className="text-3xl">{profile.icono}</span>
-        <div>
-          <h1 className="font-bold">{profile.nombre}</h1>
-          <p className="text-xs text-inkmuted">{profile.especialidad} · disponible</p>
+        <div className="min-w-0 flex-1">
+          <h1 className="font-bold truncate">{profile.nombre}</h1>
+          <p className="text-xs text-inkmuted">
+            {profile.especialidad} ·{" "}
+            <span className={feed?.disponible ? "text-brand font-semibold" : "text-coral font-semibold"}>
+              {feed?.disponible ? "en línea" : "fuera de línea"}
+            </span>
+          </p>
         </div>
+        <button
+          onClick={toggleDisponible}
+          aria-pressed={!!feed?.disponible}
+          title={feed?.disponible ? "Dejar de recibir solicitudes" : "Empezar a recibir solicitudes"}
+          className={`relative h-7 w-12 shrink-0 rounded-full transition ${feed?.disponible ? "bg-brand" : "bg-sandline"}`}
+        >
+          <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${feed?.disponible ? "left-6" : "left-1"}`} />
+        </button>
       </div>
+
+      {feed && !feed.disponible && (
+        <div className="rounded-xl bg-coral-tint border border-[#f5c9bf] p-3 text-sm text-[#b33c2b]">
+          Estás <b>fuera de línea</b>: el motor de matching no te va a convocar a
+          ninguna solicitud. Activa el interruptor para empezar a recibirlas.
+        </div>
+      )}
+
+      <SwitchPerfil actual={proId} />
 
       {error && (
         <div className="rounded-xl bg-coral-tint border border-[#f5c9bf] p-3 text-sm text-[#b33c2b]">{error}</div>

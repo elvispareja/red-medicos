@@ -11,8 +11,13 @@ const CreateRequest = z.object({
   patient_id: z.string().uuid(),
   specialty_id: z.string().min(1),
   tipo_servicio: z.enum(["urgente", "programado"]),
-  lat: z.number().min(-5).max(2),        // rango Ecuador
-  lng: z.number().min(-82).max(-75),
+  // Rango Ecuador continental + insular. El mensaje va explícito porque el
+  // texto por defecto de Zod ("Too big: expected number to be <=2") no le dice
+  // nada al paciente.
+  lat: z.number().min(-5).max(2, { message: "Red Médicos aún opera sólo en Ecuador." })
+        .min(-5, { message: "Red Médicos aún opera sólo en Ecuador." }),
+  lng: z.number().min(-82, { message: "Red Médicos aún opera sólo en Ecuador." })
+        .max(-75, { message: "Red Médicos aún opera sólo en Ecuador." }),
   direccion: z.string().min(5),
   referencia: z.string().optional(),
   para_terceros: z.boolean().default(false),
@@ -42,6 +47,22 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       { error: "Una solicitud programada requiere fecha y hora." },
       { status: 400 },
+    );
+
+  // La sesión del MVP vive en localStorage: si la BD se resembró, el navegador
+  // puede traer un patient_id huérfano. Sin esto la INSERT revienta por clave
+  // foránea y el paciente recibe un 500 vacío que la UI no sabe explicar.
+  const paciente = await one<{ id: string }>(
+    `SELECT id FROM users WHERE id=$1`,
+    [d.patient_id],
+  );
+  if (!paciente)
+    return NextResponse.json(
+      {
+        error: "Tu sesión ya no es válida. Vuelve a iniciar sesión.",
+        code: "sesion_invalida",
+      },
+      { status: 401 },
     );
 
   const spec = await one<{

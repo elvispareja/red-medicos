@@ -50,8 +50,15 @@ export async function PATCH(req: NextRequest) {
     stats && stats.total > 0 && stats.aprobadas === stats.total
       ? "aprobado"
       : "en_revision";
-  await q(`UPDATE professionals SET estado_verificacion=$2 WHERE id=$1`, [
-    professional_id, estado,
-  ]);
+  // Suspender puso disponible=0: al volver a 'aprobado' hay que devolverlo al
+  // matching, o queda aprobado pero invisible para siempre (broadcastWave
+  // exige disponible=1) y sin forma de corregirlo desde la app.
+  await q(
+    `UPDATE professionals
+        SET estado_verificacion=$2,
+            disponible = CASE WHEN $2='aprobado' THEN 1 ELSE disponible END
+      WHERE id=$1`,
+    [professional_id, estado],
+  );
   return NextResponse.json({ ok: true, estado });
 }

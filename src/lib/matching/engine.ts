@@ -150,11 +150,29 @@ export async function acceptUrgent(
   if (!prof || prof.estado_verificacion !== "aprobado")
     return { ok: false, error: "Profesional no habilitado." };
 
+  // Sólo puede aceptar quien fue convocado por una ola de broadcast: eso ya
+  // garantiza especialidad correcta, disponibilidad y radio (broadcastWave),
+  // y evita que un tercero se adjudique la solicitud conociendo su id.
+  const convocado = await one<{ estado: string }>(
+    `SELECT estado FROM broadcast_targets
+      WHERE request_id=$1 AND professional_id=$2`,
+    [requestId, professionalId],
+  );
+  if (!convocado)
+    return { ok: false, error: "Esta solicitud no está disponible para ti." };
+  if (convocado.estado === "rechazado")
+    return { ok: false, error: "Ya rechazaste esta solicitud." };
+
+  // El EXISTS va dentro del UPDATE para que la comprobación siga siendo
+  // atómica: dos aceptaciones simultáneas no pueden colisionar.
   const updated = await q<{ id: string }>(
     `UPDATE service_requests
         SET estado='asignada', professional_id=$2, asignada_at=datetime('now'),
             tarifa_final=tarifa_ofertada
       WHERE id=$1 AND estado='publicada' AND professional_id IS NULL
+        AND EXISTS (SELECT 1 FROM broadcast_targets bt
+                     WHERE bt.request_id=$1 AND bt.professional_id=$2
+                       AND bt.estado IN ('notificado','visto'))
       RETURNING id`,
     [requestId, professionalId],
   );
